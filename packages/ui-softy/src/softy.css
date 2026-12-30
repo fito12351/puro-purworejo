@@ -1,0 +1,73 @@
+/* ============================================================================
+ * Puro Design System CSS (Softy × Purworejo)
+ * Border 2px solid #172620 + zero-blur hard offset shadows + Baloo 2 & Nunito
+ * ============================================================================ */
+
+:root {
+  --puro-ink: #172620;
+  --puro-primary: #1F8A5B;
+  --puro-primary-deep: #146340;
+  --puro-secondary: #6D3BB3;
+  --puro-accent: #F6C945;
+  --puro-bg: #FFFFFF;
+  --puro-surface-green: #EAF7F0;
+  --puro-surface-purple: #F3ECFC;
+  --puro-surface-yellow: #FEF6D8;
+  --puro-muted: #4B6359;
+  --puro-divider: #D0E4DA;
+  --puro-success: #249F5D;
+  --puro-danger: #E5484D;
+  --puro-wa: #25D366;
+
+  --font-display: 'Baloo 2', ui-rounded, system-ui, sans-serif;
+  --font-body: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.softy-card {
+  background: var(--puro-bg);
+  border: 2px solid var(--puro-ink);
+  border-radius: 24px;
+  box-shadow: 0 5px 0 var(--puro-ink);
+}
+
+.softy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  border: 2px solid var(--puro-ink);
+  border-radius: 999px;
+  box-shadow: 0 4px 0 var(--puro-ink);
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  cursor: pointer;
+}
+
+.softy-btn:hover,
+.softy-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--puro-ink);
+}
+
+.softy-btn-accent {
+  background: var(--puro-accent);
+  color: var(--puro-ink);
+}
+
+.softy-btn-primary {
+  background: var(--puro-primary);
+  color: #FFFFFF;
+}
+
+.softy-btn-secondary {
+  background: var(--puro-secondary);
+  color: #FFFFFF;
+}
+
+.softy-price {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}

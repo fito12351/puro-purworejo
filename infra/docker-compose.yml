@@ -1,0 +1,122 @@
+# ============================================================================
+# Puro — Production & Staging Infrastructure (Docker Compose)
+# Layanan: PostgreSQL 16 + PostGIS, Redis 7, MinIO (Public & Private KYC),
+#          OSRM (Routing Lokal Jawa Tengah Rp0), Caddy (HTTPS Otomatis)
+# ============================================================================
+
+name: puro-infra
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: puro-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-puro_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-puro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TZ: Asia/Jakarta
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-puro} -d ${POSTGRES_DB:-puro_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: puro-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      --maxmemory 512mb
+      --maxmemory-policy noeviction
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: puro-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-puroadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # Inisialisasi otomatis 2 bucket terpisah:
+  # - puro-public-media (download publik untuk foto menu, banner, bukti antar)
+  # - puro-private-kyc  (PRIVAT TOTAL untuk KTP, selfie KTP, SIM C, STNK!)
+  minio-init:
+    image: minio/mc:latest
+    container_name: puro-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-puroadmin} ${MINIO_ROOT_PASSWORD};
+      mc mb --ignore-existing local/puro-public-media;
+      mc mb --ignore-existing local/puro-private-kyc;
+      mc anonymous set download local/puro-public-media;
+      mc anonymous set none local/puro-private-kyc;
+      echo 'MinIO buckets initialized: puro-public-media (public) & puro-private-kyc (PRIVATE)';
+      "
+
+  # Self-hosted OSRM Routing Engine (Rp0 biaya API jarak & ongkir!)
+  # Jalankan infra/scripts/setup-osrm-java.sh sekali terlebih dahulu untuk mengisi ./osrm-data
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    container_name: puro-osrm
+    restart: unless-stopped
+    profiles: ["osrm"]
+    command: osrm-routed --algorithm mld --max-table-size 100 /data/java-latest.osrm
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./osrm-data:/data:ro
+
+  # Reverse Proxy + Automatic Let's Encrypt HTTPS
+  caddy:
+    image: caddy:2-alpine
+    container_name: puro-caddy
+    restart: unless-stopped
+    profiles: ["prod"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:

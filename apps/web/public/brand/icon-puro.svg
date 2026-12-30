@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Full-bleed Purworejo Green background (safe for Android adaptive icons) -->
+  <rect width="512" height="512" fill="#1F8A5B"/>
+
+  <!-- Subtle playful sparkle accents -->
+  <g fill="#F6C945" stroke="#172620" stroke-width="5" stroke-linejoin="round">
+    <path d="M106 144 L112 158 L126 164 L112 170 L106 184 L100 170 L86 164 L100 158 Z"/>
+    <circle cx="408" cy="356" r="10"/>
+  </g>
+
+  <!-- Main Centered Lockup (Generous safe-zone margin for circular/squircle masks) -->
+  <g transform="translate(256, 260) scale(0.92) translate(-256, -260)">
+
+    <!-- Cute Mangosteen Crown perched on top of the letter "o" (x ~ 370) -->
+    <!-- Shadow -->
+    <g transform="translate(6, 8)" fill="#172620">
+      <path d="M366 172 C366 150 374 134 386 130 C394 128 398 136 393 144 C388 152 385 162 385 174 Z"/>
+      <ellipse cx="346" cy="186" rx="22" ry="13" transform="rotate(-24 346 186)"/>
+      <ellipse cx="400" cy="186" rx="22" ry="13" transform="rotate(24 400 186)"/>
+      <ellipse cx="373" cy="192" rx="20" ry="14"/>
+    </g>
+
+    <!-- Chunky Wordmark "pur" + stylized Mangosteen "o" -->
+    <!-- Hard Offset Shadow Layer -->
+    <text x="218" y="302" text-anchor="middle"
+          font-family="'Baloo 2', 'Arial Rounded MT Bold', sans-serif"
+          font-weight="800" font-size="168" letter-spacing="-4"
+          fill="#172620">pur</text>
+    <!-- Mangosteen "o" Shadow -->
+    <circle cx="379" cy="256" r="54" fill="#172620"/>
+
+    <!-- Main Layer: "pur" -->
+    <text x="210" y="294" text-anchor="middle"
+          font-family="'Baloo 2', 'Arial Rounded MT Bold', sans-serif"
+          font-weight="800" font-size="168" letter-spacing="-4"
+          fill="#FFFFFF" stroke="#172620" stroke-width="20" paint-order="stroke" stroke-linejoin="round">pur</text>
+
+    <!-- Main Layer: Stylized Mangosteen "o" -->
+    <circle cx="372" cy="248" r="52" fill="#6D3BB3" stroke="#172620" stroke-width="14"/>
+    <circle cx="372" cy="248" r="20" fill="#FFFFFF" stroke="#172620" stroke-width="10"/>
+
+    <!-- Mangosteen Calyx Crown & Stem on top of "o" -->
+    <path d="M366 172 C366 150 374 134 386 130 C394 128 398 136 393 144 C388 152 385 162 385 174 Z"
+          fill="#F6C945" stroke="#172620" stroke-width="10" stroke-linejoin="round"/>
+    <ellipse cx="346" cy="186" rx="22" ry="13" transform="rotate(-24 346 186)"
+             fill="#F6C945" stroke="#172620" stroke-width="10"/>
+    <ellipse cx="400" cy="186" rx="22" ry="13" transform="rotate(24 400 186)"
+             fill="#F6C945" stroke="#172620" stroke-width="10"/>
+    <ellipse cx="373" cy="192" rx="20" ry="14"
+             fill="#F6C945" stroke="#172620" stroke-width="10"/>
+
+    <!-- Playful Golden Smile Swoosh under "puro" -->
+    <path d="M128 346 Q256 382 386 340" fill="none" stroke="#172620" stroke-width="26" stroke-linecap="round"/>
+    <path d="M124 340 Q252 376 382 334" fill="none" stroke="#F6C945" stroke-width="14" stroke-linecap="round"/>
+  </g>
+</svg>

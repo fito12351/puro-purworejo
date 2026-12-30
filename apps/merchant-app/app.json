@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "PuroMitra",
+    "slug": "puro-mitra",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#6D3BB3"
+    },
+    "android": {
+      "package": "id.puro.mitra",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#6D3BB3"
+      },
+      "permissions": [
+        "CAMERA"
+      ]
+    },
+    "extra": {
+      "eas": {
+        "projectId": "a368aae2-076f-4c38-913f-0d98befa8dbd"
+      }
+    },
+    "owner": "fiidev"
+  }
+}

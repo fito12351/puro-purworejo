@@ -1,0 +1,42 @@
+# ============================================================================
+# Puro — Caddy Reverse Proxy (Automatic HTTPS via Let's Encrypt)
+# Ganti puro.id dengan domain resmi yang dibeli Fit & tim jika berbeda.
+# ============================================================================
+
+{
+	email halo@puro.id
+}
+
+# 1. Landing Page Softy & Web Admin (Next.js di port 3000)
+puro.id, www.puro.id {
+	encode gzip zstd
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	reverse_proxy host.docker.internal:3000
+}
+
+# 2. Backend API + WebSocket Socket.IO (NestJS/Fastify di port 4000)
+api.puro.id {
+	encode gzip zstd
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+	}
+	reverse_proxy host.docker.internal:4000
+}
+
+# 3. Media Publik (HANYA bucket puro-public-media — bucket KYC DIBLOKIR!)
+media.puro.id {
+	@blocked_kyc path /puro-private-kyc*
+	respond @blocked_kyc "Forbidden" 403
+
+	handle /puro-public-media/* {
+		reverse_proxy minio:9000
+	}
+
+	respond "Not Found" 404
+}

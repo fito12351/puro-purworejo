@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Puro",
+    "slug": "puro-buyer",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1F8A5B"
+    },
+    "android": {
+      "package": "id.puro.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#1F8A5B"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "extra": {
+      "eas": {
+        "projectId": "0e4024cd-0c2a-49b8-8596-c84da6ee8209"
+      }
+    },
+    "owner": "fiidev"
+  }
+}

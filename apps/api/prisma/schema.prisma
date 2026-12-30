@@ -1,0 +1,757 @@
+// ============================================================================
+// Puro — Master Prisma Schema (PostgreSQL 16 + PostGIS)
+// Target Lokasi Akhir: apps/api/prisma/schema.prisma
+// Semua nominal uang disimpan sebagai Int (Rupiah bulat, TANPA float).
+// ============================================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum UserRole {
+  BUYER
+  MERCHANT
+  DRIVER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum VerificationStatus {
+  PENDING_VERIFICATION
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum MerchantCategory {
+  FOOD_BEVERAGE   // PuroFood
+  GROCERY_MART    // PuroMart (sembako, kelontong)
+  SOUVENIR_CRAFT  // Oleh-oleh khas Purworejo
+  RETAIL_OTHER    // Fashion, apotek non-resep, toko UMKM lain
+}
+
+enum ServiceType {
+  PURO_FOOD
+  PURO_MART
+  PURO_KIRIM
+}
+
+enum FulfillmentType {
+  DELIVERY
+  SELF_PICKUP
+}
+
+enum PaymentMethod {
+  MIDTRANS_QRIS
+  MIDTRANS_EWALLET
+  MIDTRANS_VA
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  EXPIRED
+  FAILED
+  REFUNDED
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT       // Menunggu pembayaran Midtrans
+  WAITING_MERCHANT      // Sudah bayar / COD -> tunggu konfirmasi UMKM
+  MERCHANT_PREPARING    // UMKM terima & sedang menyiapkan pesanan
+  READY_FOR_PICKUP      // Pesanan siap diambil (Driver atau Self-Pickup)
+  SEARCHING_DRIVER      // Sistem auto-offer mencari driver terdekat
+  NEEDS_ADMIN_DISPATCH  // Gagal auto-offer -> eskalasi manual Web Admin
+  DRIVER_ASSIGNED       // Driver menerima tawaran & menuju lokasi pickup
+  DRIVER_AT_PICKUP      // Driver tiba di lokasi pickup (warung/pengirim)
+  ON_DELIVERY           // Barang sudah di-pickup & sedang diantar ke tujuan
+  COMPLETED             // Pesanan selesai (foto bukti / PIN Self-Pickup valid)
+  CANCELLED             // Dibatalkan (oleh pembeli sebelum diterima, merchant, atau admin)
+}
+
+enum OfferStatus {
+  OFFERED
+  ACCEPTED
+  REJECTED
+  TIMEOUT
+  CANCELLED
+}
+
+enum WalletOwnerType {
+  MERCHANT
+  DRIVER
+  PLATFORM
+}
+
+enum WalletBucket {
+  PENDING       // Menunggu kliring Midtrans (H+1 s/d H+2 hari kerja)
+  AVAILABLE     // Siap dicairkan (withdraw)
+  DEPOSIT       // Khusus Driver: saldo kredit/deposit untuk potongan komisi COD
+}
+
+enum LedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+enum LedgerEntryType {
+  ORDER_EARNING_PENDING       // Split otomatis saat order COMPLETED (masuk PENDING)
+  SETTLEMENT_RELEASE          // Pindah dari PENDING -> AVAILABLE saat batch Midtrans cair
+  PLATFORM_FEE_REVENUE        // Pendapatan komisi UMKM + potongan driver + biaya layanan
+  COD_COMMISSION_DEDUCTION    // Potongan biaya platform dari DEPOSIT driver untuk order COD
+  DRIVER_DEPOSIT_TOPUP        // Top-up deposit driver via Midtrans / pindah dari AVAILABLE
+  WITHDRAW_HOLD               // Mengunci AVAILABLE saat ajukan tarik saldo
+  WITHDRAW_COMPLETED          // Penarikan selesai ditransfer
+  WITHDRAW_REJECTED_REVERSAL  // Pengembalian saldo jika withdraw ditolak/gagal
+  ORDER_REFUND                // Refund pembatalan
+  ADMIN_ADJUSTMENT            // Koreksi manual ber-audit
+}
+
+enum SettlementBatchStatus {
+  DRAFT
+  CONFIRMED
+}
+
+enum WithdrawStatus {
+  REQUESTED
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum SettlementReleaseMode {
+  MANUAL_SETTLEMENT_BATCH // Default MVP (tanpa dana talangan, ikut kliring Midtrans H+1-H+2 hari kerja)
+  INSTANT_RELEASE         // Opsi masa depan jika sudah punya modal kerja / kas besar
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketCategory {
+  ORDER_ISSUE
+  PAYMENT_REFUND
+  COD_DISPUTE
+  MERCHANT_ISSUE
+  DRIVER_ISSUE
+  ACCOUNT_KYC
+  OTHER
+}
+
+enum TicketPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+// ----------------------------------------------------------------------------
+// 1. USERS, AUTH & REVERSE WHATSAPP VERIFICATION
+// ----------------------------------------------------------------------------
+
+model User {
+  id                  String      @id @default(cuid())
+  email               String?     @unique
+  googleId            String?     @unique
+  passwordHash        String?
+  fullName            String
+  phone               String?     @unique // Format E.164: 628xxxxxxxxxx
+  phoneVerifiedAt     DateTime?
+  avatarUrl           String?
+  roles               UserRole[]  @default([BUYER])
+  status              UserStatus  @default(ACTIVE)
+  codBlocked          Boolean     @default(false) // Otomatis true jika batal fiktif COD >= 2x
+  codFraudStrikeCount Int         @default(0)
+  fcmTokens           String[]    @default([])
+  isReviewerDemo      Boolean     @default(false) // Akun demo non-OTP khusus review Google Play
+  deletedAt           DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  addresses           UserAddress[]
+  waVerifications     WhatsappVerification[]
+  merchantProfile     Merchant?
+  driverProfile       Driver?
+  buyerOrders         Order[]                @relation("BuyerOrders")
+  sentChatMessages    ChatMessage[]
+  reviewsGiven        Review[]               @relation("ReviewsGiven")
+  adminAuditLogs      AuditLog[]             @relation("AdminAuditLogs")
+  reportedTickets     SupportTicket[]        @relation("ReportedTickets")
+  assignedTickets     SupportTicket[]        @relation("AssignedTickets")
+  supportMessages     SupportMessage[]
+
+  @@index([phone])
+  @@index([status])
+}
+
+model WhatsappVerification {
+  id          String    @id @default(cuid())
+  userId      String
+  code        String    @unique // Contoh: "PURO-48291"
+  targetPhone String?   // Diisi saat webhook inbound Meta Cloud API masuk
+  expiresAt   DateTime
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model UserAddress {
+  id          String   @id @default(cuid())
+  userId      String
+  label       String   // Rumah, Kantor, Kos, Kampus
+  recipient   String
+  phone       String
+  fullAddress String
+  notes       String?  // Patokan: "Depan masjid pagar hijau"
+  lat         Float
+  lng         Float
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// 2. GEOFENCING PURWOREJO & DYNAMIC SYSTEM CONFIG
+// ----------------------------------------------------------------------------
+
+model GeofenceZone {
+  id          String                                @id @default(cuid())
+  code        String                                @unique // Contoh: "PWR_KOTA", "BANYUURIP", "BAYAN", "KUTOARJO"
+  name        String                                // Kecamatan Purworejo, Kutoarjo, dst.
+  wave        Int                                   @default(2) // Wave 1 = launch day aktif
+  isActive    Boolean                               @default(false)
+  // Polygon GeoJSON disimpan sebagai PostGIS geography/geometry
+  boundary    Unsupported("geometry(MultiPolygon,4326)")
+  createdAt   DateTime                              @default(now())
+  updatedAt   DateTime                              @updatedAt
+
+  merchants   Merchant[]
+
+  @@index([isActive])
+}
+
+model SystemConfig {
+  id                      String                @id @default("singleton")
+  merchantCommissionBps   Int                   @default(500)   // 500 bps = 5.00%
+  driverCommissionBps     Int                   @default(1000)  // 1000 bps = 10.00%
+  buyerFeeDeliveryRp      Int                   @default(2000)  // Biaya Layanan Aplikasi Delivery
+  buyerFeeSelfPickupRp    Int                   @default(1000)  // Biaya Layanan Aplikasi Self-Pickup
+  baseDeliveryFeeRp       Int                   @default(6000)  // Ongkir dasar 2 km pertama
+  baseDeliveryDistanceM   Int                   @default(2000)  // 2000 meter
+  perKmDeliveryFeeRp      Int                   @default(2500)  // Tarif per km berikutnya
+  maxDeliveryDistanceM    Int                   @default(12000) // Maks 12 km
+  maxCodAmountRp          Int                   @default(50000) // Maks nominal COD Rp50.000
+  minDriverDepositCodRp   Int                   @default(10000) // Min deposit driver terima COD
+  minWithdrawAmountRp     Int                   @default(20000) // Min penarikan saldo
+  offerTimeoutSeconds     Int                   @default(30)    // Countdown auto-offer driver
+  maxOfferAttempts        Int                   @default(5)     // Sebelum eskalasi ke Web Admin
+  settlementReleaseMode   SettlementReleaseMode @default(MANUAL_SETTLEMENT_BATCH)
+  updatedByAdminId        String?
+  updatedAt               DateTime              @updatedAt
+}
+
+// ----------------------------------------------------------------------------
+// 3. MERCHANTS (UMKM) & CATALOG
+// ----------------------------------------------------------------------------
+
+model Merchant {
+  id                  String             @id @default(cuid())
+  userId              String             @unique
+  zoneId              String?
+  name                String
+  slug                String             @unique
+  category            MerchantCategory
+  description         String?
+  phone               String
+  address             String
+  lat                 Float
+  lng                 Float
+  location            Unsupported("geometry(Point,4326)")?
+  logoUrl             String?
+  coverPhotoUrl       String?
+  // Dokumen KYC (WAJIB disimpan di bucket PRIVATE MinIO/R2!)
+  ktpObjectKey        String
+  storefrontObjectKey String
+  // Rekening Pencairan
+  bankCode            String             // Contoh: "BRI", "BCA", "MANDIRI", "DANA"
+  bankAccountNumber   String
+  bankAccountName     String
+  // Operasional
+  verificationStatus  VerificationStatus @default(PENDING_VERIFICATION)
+  rejectionReason     String?
+  verifiedAt          DateTime?
+  verifiedByAdminId   String?
+  isOpen              Boolean            @default(false)
+  supportsSelfPickup  Boolean            @default(true)
+  openHoursJson       Json?              // { "mon": { "open": "08:00", "close": "21:00" }, ... }
+  ratingAvg           Float              @default(0)
+  ratingCount         Int                @default(0)
+  totalCompletedOrder Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id])
+  zone     GeofenceZone? @relation(fields: [zoneId], references: [id])
+  products Product[]
+  orders   Order[]
+  wallet   Wallet?
+
+  @@index([verificationStatus, isOpen])
+  @@index([category])
+}
+
+model Product {
+  id           String   @id @default(cuid())
+  merchantId   String
+  categoryName String   // Contoh: "Makanan Berat", "Minuman", "Sembako"
+  name         String
+  description  String?
+  priceRp      Int      // Integer Rupiah
+  imageUrl     String?
+  isAvailable  Boolean  @default(true)
+  stockCount   Int?     // Null = stok tidak dibatasi (warung masak langsung)
+  sortOrder    Int      @default(0)
+  deletedAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  merchant      Merchant              @relation(fields: [merchantId], references: [id], onDelete: Cascade)
+  variantGroups ProductVariantGroup[]
+  orderItems    OrderItem[]
+
+  @@index([merchantId, isAvailable])
+}
+
+model ProductVariantGroup {
+  id         String           @id @default(cuid())
+  productId  String
+  name       String           // Contoh: "Level Pedas", "Ukuran Gelas"
+  isRequired Boolean          @default(false)
+  maxSelect  Int              @default(1)
+  options    ProductVariant[]
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model ProductVariant {
+  id             String @id @default(cuid())
+  groupId        String
+  name           String // Contoh: "Sedang", "Extra Pedas", "Jumbo"
+  extraPriceRp   Int    @default(0)
+  isAvailable    Boolean @default(true)
+
+  group ProductVariantGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------------------------------
+// 4. DRIVERS
+// ----------------------------------------------------------------------------
+
+model Driver {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  vehicleBrand         String             // Honda Beat, Yamaha Mio, dll
+  vehiclePlate         String             @unique
+  vehicleColor         String
+  // Dokumen KYC (WAJIB disimpan di bucket PRIVATE MinIO/R2!)
+  ktpObjectKey         String
+  selfieKtpObjectKey   String
+  simCObjectKey        String
+  stnkObjectKey        String
+  vehiclePhotoObjectKey String
+  // Rekening Pencairan
+  bankCode             String
+  bankAccountNumber    String
+  bankAccountName      String
+  // Operasional
+  verificationStatus   VerificationStatus @default(PENDING_VERIFICATION)
+  rejectionReason      String?
+  verifiedAt           DateTime?
+  verifiedByAdminId    String?
+  isOnline             Boolean            @default(false)
+  isBusy               Boolean            @default(false)
+  lastLat              Float?
+  lastLng              Float?
+  lastLocationAt       DateTime?
+  ratingAvg            Float              @default(0)
+  ratingCount          Int                @default(0)
+  totalCompletedOrder  Int                @default(0)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user    User         @relation(fields: [userId], references: [id])
+  orders  Order[]
+  offers  OrderOffer[]
+  wallet  Wallet?
+
+  @@index([verificationStatus, isOnline, isBusy])
+}
+
+// ----------------------------------------------------------------------------
+// 5. ORDERS, PUROKIRIM, AUTO-OFFER DISPATCH & CHAT
+// ----------------------------------------------------------------------------
+
+model Order {
+  id                    String          @id @default(cuid())
+  orderCode             String          @unique // Contoh: "PURO-20261230-0042"
+  serviceType           ServiceType
+  fulfillmentType       FulfillmentType @default(DELIVERY)
+  status                OrderStatus     @default(PENDING_PAYMENT)
+
+  buyerId               String
+  merchantId            String?         // Null untuk PURO_KIRIM
+  driverId              String?
+
+  // Lokasi Pickup (Otomatis dari Merchant untuk Food/Mart; dari input user untuk PuroKirim)
+  pickupContactName     String
+  pickupContactPhone    String
+  pickupAddress         String
+  pickupNotes           String?
+  pickupLat             Float
+  pickupLng             Float
+
+  // Lokasi Dropoff (Null untuk SELF_PICKUP)
+  dropoffContactName    String?
+  dropoffContactPhone   String?
+  dropoffAddress        String?
+  dropoffNotes          String?
+  dropoffLat            Float?
+  dropoffLng            Float?
+  distanceMeters        Int             @default(0)
+  estimatedDurationSec  Int             @default(0)
+
+  // Khusus PuroKirim
+  packageDescription    String?
+  packageWeightKg       Float?
+
+  // Snapshot Finansial (Integer Rupiah — dikunci saat checkout!)
+  itemsSubtotalRp       Int             @default(0)
+  deliveryFeeRp         Int             @default(0)
+  buyerPlatformFeeRp    Int             @default(0)
+  discountRp            Int             @default(0)
+  grandTotalRp          Int
+  merchantCommissionBps Int             @default(500)
+  driverCommissionBps   Int             @default(1000)
+  merchantNetEarningRp  Int             @default(0) // Hak bersih UMKM
+  driverNetEarningRp    Int             @default(0) // Hak bersih Driver
+  platformNetRevenueRp  Int             @default(0) // Hak bersih Puro
+
+  paymentMethod         PaymentMethod
+  paymentStatus         PaymentStatus   @default(PENDING)
+
+  // Bukti & Verifikasi Serah Terima
+  selfPickupPin         String?         // 4-digit PIN khusus SELF_PICKUP
+  pickupProofPhotoUrl   String?
+  deliveryProofPhotoUrl String?
+  cancelReason          String?
+  cancelledBy           UserRole?
+
+  // Timestamps Siklus Hidup
+  paidAt                DateTime?
+  merchantAcceptedAt    DateTime?
+  readyForPickupAt      DateTime?
+  driverAssignedAt      DateTime?
+  pickedUpAt            DateTime?
+  completedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  buyer        User          @relation("BuyerOrders", fields: [buyerId], references: [id])
+  merchant     Merchant?     @relation(fields: [merchantId], references: [id])
+  driver       Driver?       @relation(fields: [driverId], references: [id])
+  items        OrderItem[]
+  payment      Payment?
+  offers       OrderOffer[]
+  chatMessages ChatMessage[]
+  reviews      Review[]
+  tickets      SupportTicket[]
+
+  @@index([buyerId, createdAt])
+  @@index([merchantId, status])
+  @@index([driverId, status])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id                  String  @id @default(cuid())
+  orderId             String
+  productId           String
+  productNameSnapshot String
+  unitPriceRp         Int
+  quantity            Int
+  selectedVariantsJson Json?  // Snapshot pilihan varian + harga tambahan
+  subtotalRp          Int
+  notes               String?
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderOffer {
+  id          String      @id @default(cuid())
+  orderId     String
+  driverId    String
+  attemptNo   Int         // 1..5
+  distanceM   Int
+  status      OfferStatus @default(OFFERED)
+  offeredAt   DateTime    @default(now())
+  expiresAt   DateTime
+  respondedAt DateTime?
+
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driver Driver @relation(fields: [driverId], references: [id])
+
+  @@unique([orderId, driverId])
+  @@index([driverId, status])
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  orderId   String
+  senderId  String
+  channel   String   // "BUYER_DRIVER" | "BUYER_MERCHANT" | "DRIVER_MERCHANT"
+  body      String
+  imageUrl  String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  order  Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sender User  @relation(fields: [senderId], references: [id])
+
+  @@index([orderId, channel, createdAt])
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  orderId    String
+  reviewerId String
+  targetType String   // "MERCHANT" | "DRIVER"
+  targetId   String
+  rating     Int      // 1..5
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  order    Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewer User  @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+
+  @@unique([orderId, targetType])
+  @@index([targetType, targetId])
+}
+
+// ----------------------------------------------------------------------------
+// 6. PAYMENTS (MIDTRANS), DOUBLE-ENTRY WALLET LEDGER, SETTLEMENT & WITHDRAW
+// ----------------------------------------------------------------------------
+
+model Payment {
+  id                    String        @id @default(cuid())
+  orderId               String        @unique
+  midtransOrderId       String        @unique
+  midtransTransactionId String?       @unique
+  snapToken             String?
+  snapRedirectUrl       String?
+  paymentType           String?       // qris, gopay, bank_transfer, dll
+  grossAmountRp         Int
+  midtransFeeRp         Int           @default(0) // Rp0 untuk QRIS MDR 0%
+  status                PaymentStatus @default(PENDING)
+  rawWebhookPayloadJson Json?
+  settlementBatchId     String?       // Terisi saat dana Midtrans cair ke bank kita
+  paidAt                DateTime?
+  settledToBankAt       DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  order           Order            @relation(fields: [orderId], references: [id])
+  settlementBatch SettlementBatch? @relation(fields: [settlementBatchId], references: [id])
+
+  @@index([status, settledToBankAt])
+}
+
+model Wallet {
+  id                 String          @id @default(cuid())
+  ownerType          WalletOwnerType
+  merchantId         String?         @unique
+  driverId           String?         @unique
+  // Pemisahan kantong saldo (Zero Cashflow Risk / Tanpa Dana Talangan):
+  pendingBalanceRp   Int             @default(0) // Order selesai, tunggu kliring Midtrans H+1-H+2 hari kerja
+  availableBalanceRp Int             @default(0) // Sudah cair dari Midtrans, siap di-withdraw
+  depositBalanceRp   Int             @default(0) // Khusus Driver: untuk potongan komisi COD
+  updatedAt          DateTime        @updatedAt
+
+  merchant     Merchant?           @relation(fields: [merchantId], references: [id])
+  driver       Driver?             @relation(fields: [driverId], references: [id])
+  transactions WalletTransaction[]
+  withdraws    WithdrawRequest[]
+}
+
+model WalletTransaction {
+  id                 String          @id @default(cuid())
+  idempotencyKey     String          @unique // Mencegah double credit / double debit
+  walletId           String
+  orderId            String?
+  settlementBatchId  String?
+  withdrawRequestId  String?
+  bucket             WalletBucket
+  direction          LedgerDirection
+  entryType          LedgerEntryType
+  amountRp           Int             // Selalu positif; arah ditentukan oleh `direction`
+  balanceAfterRp     Int             // Snapshot saldo bucket setelah transaksi ini
+  description        String
+  createdAt          DateTime        @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, createdAt])
+  @@index([orderId])
+}
+
+model SettlementBatch {
+  id                   String                @id @default(cuid())
+  batchCode            String                @unique // Contoh: "STL-20261231-01"
+  midtransPayoutRef    String?               // Nomor referensi pelimpahan dari Midtrans MAP
+  totalGrossRp         Int
+  totalMidtransFeeRp   Int                   @default(0)
+  totalNetReceivedRp   Int
+  releasedMerchantRp   Int                   @default(0)
+  releasedDriverRp     Int                   @default(0)
+  status               SettlementBatchStatus @default(DRAFT)
+  confirmedByAdminId   String?
+  confirmedAt          DateTime?
+  notes                String?
+  createdAt            DateTime              @default(now())
+
+  payments Payment[]
+}
+
+model WithdrawRequest {
+  id                String         @id @default(cuid())
+  withdrawCode      String         @unique // Contoh: "WD-20261231-009"
+  walletId          String
+  amountRp          Int
+  bankCode          String
+  bankAccountNumber String
+  bankAccountName   String
+  status            WithdrawStatus @default(REQUESTED)
+  payoutAdapter     String         @default("MANUAL_ADMIN") // "MANUAL_ADMIN" | "MIDTRANS_IRIS"
+  externalPayoutRef String?        // Referensi IRIS (Fase 2) atau nomor transaksi BI-FAST/Flip
+  proofPhotoUrl     String?        // Bukti transfer dari Admin
+  rejectionReason   String?
+  processedByAdminId String?
+  processedAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([walletId])
+}
+
+// ----------------------------------------------------------------------------
+// 7. CUSTOMER SERVICE (HELPDESK TICKETS & LIVE CHAT CS)
+// ----------------------------------------------------------------------------
+
+model SupportTicket {
+  id                String         @id @default(cuid())
+  ticketCode        String         @unique // Contoh: "CS-20261230-001"
+  reporterId        String
+  reporterRole      UserRole       // BUYER | MERCHANT | DRIVER
+  orderId           String?        // Opsional: terkait order tertentu
+  assignedAdminId   String?
+  category          TicketCategory
+  priority          TicketPriority @default(NORMAL)
+  status            TicketStatus   @default(OPEN)
+  subject           String
+  description       String
+  evidencePhotoUrls String[]       @default([])
+  resolutionNotes   String?
+  resolvedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  reporter      User             @relation("ReportedTickets", fields: [reporterId], references: [id])
+  assignedAdmin User?            @relation("AssignedTickets", fields: [assignedAdminId], references: [id])
+  order         Order?           @relation(fields: [orderId], references: [id])
+  messages      SupportMessage[]
+
+  @@index([status, priority, createdAt])
+  @@index([reporterId])
+  @@index([orderId])
+}
+
+model SupportMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  senderId  String
+  body      String
+  imageUrl  String?
+  isAdmin   Boolean  @default(false)
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User          @relation(fields: [senderId], references: [id])
+
+  @@index([ticketId, createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 8. PROMO BANNERS & ADMIN AUDIT LOG
+// ----------------------------------------------------------------------------
+
+model PromoBanner {
+  id        String   @id @default(cuid())
+  title     String
+  imageUrl  String
+  linkUrl   String?
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  adminId   String
+  action    String   // Contoh: "APPROVE_MERCHANT", "CONFIRM_SETTLEMENT_BATCH", "UPDATE_SYSTEM_CONFIG"
+  targetId  String?
+  metaJson  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  admin User @relation("AdminAuditLogs", fields: [adminId], references: [id])
+
+  @@index([adminId, createdAt])
+  @@index([action])
+}

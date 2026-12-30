@@ -1,0 +1,390 @@
+@import "@puro/ui-softy/softy.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--puro-ink);
+  background: var(--puro-bg);
+  line-height: 1.55;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.08;
+  margin: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* Softy Sticky Navbar */
+.softy-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 78px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-bottom: 2px solid var(--puro-ink);
+}
+
+.softy-nav-inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.nav-links a:hover {
+  color: var(--puro-primary);
+}
+
+/* Split Hero + Organic Hills + Tilted Marquee */
+.hero-wrap {
+  position: relative;
+  background: var(--puro-primary);
+  color: #ffffff;
+  overflow: hidden;
+  padding: 56px 0 110px;
+}
+
+.hero-watermark {
+  position: absolute;
+  inset: auto 0 -30px 0;
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(160px, 24vw, 310px);
+  line-height: 0.85;
+  color: var(--puro-primary-deep);
+  opacity: 0.32;
+  pointer-events: none;
+  user-select: none;
+}
+
+.hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 40px;
+  align-items: center;
+}
+
+.eyebrow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 2px solid var(--puro-ink);
+  box-shadow: 0 3px 0 var(--puro-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.hero-h1 {
+  font-size: clamp(40px, 4.2vw, 68px);
+  margin: 18px 0 16px;
+  color: #ffffff;
+  text-shadow: 0 4px 0 var(--puro-ink);
+}
+
+.hero-lead {
+  font-size: 18px;
+  color: #e6f7ef;
+  max-width: 540px;
+  margin: 0 0 28px;
+}
+
+.hero-circle {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: var(--puro-surface-yellow);
+  border: 3px solid var(--puro-ink);
+  box-shadow: 12px -10px 0 var(--puro-ink);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  position: relative;
+}
+
+.marquee-wrap {
+  position: relative;
+  z-index: 5;
+  margin-top: -32px;
+  transform: rotate(-1.2deg);
+  background: var(--puro-accent);
+  border-top: 2px solid var(--puro-ink);
+  border-bottom: 2px solid var(--puro-ink);
+  padding: 14px 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-track {
+  display: inline-flex;
+  gap: 32px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--puro-ink);
+  animation: puro-marquee 24s linear infinite;
+}
+
+@keyframes puro-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
+}
+
+.section {
+  padding: 84px 0;
+}
+
+.section-eyebrow {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--puro-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 8px;
+}
+
+.section-h2 {
+  font-size: clamp(30px, 3vw, 44px);
+  margin-bottom: 14px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+}
+
+.softy-card-hover {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.softy-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 9px 0 var(--puro-ink);
+}
+
+/* Softy Mint 3-Step Band */
+.mint-band {
+  background: var(--puro-surface-green);
+  border-top: 2px solid var(--puro-ink);
+  border-bottom: 2px solid var(--puro-ink);
+}
+
+/* FAQ Accordion */
+.faq-item {
+  border-top: 2px solid var(--puro-ink);
+  padding: 18px 0;
+}
+
+.faq-item:last-child {
+  border-bottom: 2px solid var(--puro-ink);
+}
+
+.faq-trigger {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 20px;
+  color: var(--puro-ink);
+  cursor: pointer;
+}
+
+/* Floating WA CS FAB */
+.wa-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  height: 58px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: var(--puro-wa);
+  color: #ffffff;
+  border: 2px solid var(--puro-ink);
+  box-shadow: 0 4px 0 var(--puro-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 16px;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.wa-fab:hover {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--puro-ink);
+}
+
+/* Legal Prose */
+.legal-card {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px;
+}
+
+.legal-card h2 {
+  font-size: 24px;
+  margin: 28px 0 10px;
+  color: var(--puro-primary-deep);
+}
+
+.legal-card p,
+.legal-card li {
+  color: #273c34;
+  font-size: 16px;
+}
+
+/* Admin Layout */
+.admin-shell {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  min-height: 100vh;
+  background: #f5faf7;
+}
+
+.admin-sidebar {
+  background: var(--puro-ink);
+  color: #ffffff;
+  padding: 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-nav-btn {
+  width: 100%;
+  border: 2px solid transparent;
+  background: transparent;
+  color: #d6ebe0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.admin-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.admin-nav-btn.active {
+  background: var(--puro-accent);
+  color: var(--puro-ink);
+  border-color: var(--puro-ink);
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+table.softy-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+table.softy-table th {
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--puro-surface-green);
+  border-bottom: 2px solid var(--puro-ink);
+  font-family: var(--font-display);
+  font-weight: 800;
+}
+
+table.softy-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--puro-divider);
+  vertical-align: middle;
+}
+
+@media (max-width: 960px) {
+  .hero-grid,
+  .grid-3,
+  .grid-2,
+  .admin-shell {
+    grid-template-columns: 1fr;
+  }
+  .nav-links {
+    display: none;
+  }
+  .legal-card {
+    padding: 24px;
+  }
+}
