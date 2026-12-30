@@ -7,12 +7,12 @@ import {
   Package,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Store,
   UtensilsCrossed,
 } from 'lucide-react';
 import { calculateOrderBreakdown, WAVE_1_PURWOREJO_ZONES } from '@puro/shared';
 import { LandingFaq } from '@/components/LandingFaq';
+import { SiteNavbar } from '@/components/SiteNavbar';
 
 function formatRp(n: number): string {
   return `Rp${n.toLocaleString('id-ID')}`;
@@ -45,62 +45,10 @@ export default function HomePage() {
 
   return (
     <>
-      {/* 1. Sticky Navbar */}
-      <header className="softy-nav">
-        <div className="container softy-nav-inner">
-          <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <img
-              src="/brand/icon-puro.png"
-              alt="Logo Puro"
-              width={44}
-              height={44}
-              style={{
-                borderRadius: 12,
-                border: '2px solid var(--puro-ink)',
-                boxShadow: '0 2px 0 var(--puro-ink)',
-              }}
-            />
-            <div>
-              <span
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 800,
-                  fontSize: 26,
-                  color: 'var(--puro-primary-deep)',
-                  display: 'block',
-                  lineHeight: 1,
-                }}
-              >
-                puro
-              </span>
-              <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--puro-secondary)' }}>
-                KHUSUS PURWOREJO
-              </span>
-            </div>
-          </Link>
-
-          <nav className="nav-links" aria-label="Navigasi utama">
-            <a href="#layanan">Layanan</a>
-            <a href="#cara-pakai">Cara Pakai</a>
-            <a href="#kemitraan">Gabung Mitra</a>
-            <a href="#faq">FAQ</a>
-            <Link href="/admin" style={{ color: 'var(--puro-secondary)' }}>
-              Web Admin
-            </Link>
-          </nav>
-
-          <a
-            href="#unduh"
-            className="softy-btn softy-btn-accent"
-            style={{ padding: '10px 20px', fontSize: 15 }}
-          >
-            Download Puro
-          </a>
-        </div>
-      </header>
+      <SiteNavbar />
 
       <main>
-        {/* 2. Split Hero + Organic Hills + Tilted Marquee */}
+        {/* Split Hero */}
         <section className="hero-wrap">
           <div className="hero-watermark" aria-hidden="true">
             puro
@@ -108,10 +56,10 @@ export default function HomePage() {
           <div className="container hero-grid">
             <div>
               <span
-                className="eyebrow-pill"
+                className="softy-tag"
                 style={{ background: 'var(--puro-secondary)', color: '#fff' }}
               >
-                <MapPin size={15} /> KHUSUS KABUPATEN PURWOREJO
+                <MapPin size={14} /> KHUSUS KABUPATEN PURWOREJO
               </span>
               <h1 className="hero-h1">
                 Kuliner, Belanja UMKM &amp; Kirim Paket Lokal Purworejo.
@@ -123,11 +71,11 @@ export default function HomePage() {
                 <strong>5%</strong>.
               </p>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginBottom: 22 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
                 <a
                   href="#unduh"
                   className="softy-btn softy-btn-accent"
-                  style={{ padding: '14px 26px', fontSize: 17 }}
+                  style={{ padding: '12px 22px', fontSize: 15 }}
                 >
                   Download di Google Play
                 </a>
@@ -135,8 +83,8 @@ export default function HomePage() {
                   href="#kemitraan"
                   className="softy-btn"
                   style={{
-                    padding: '14px 24px',
-                    fontSize: 17,
+                    padding: '12px 20px',
+                    fontSize: 15,
                     background: '#fff',
                     color: 'var(--puro-ink)',
                   }}
@@ -149,8 +97,8 @@ export default function HomePage() {
                 style={{
                   display: 'flex',
                   flexWrap: 'wrap',
-                  gap: 16,
-                  fontSize: 14,
+                  gap: 14,
+                  fontSize: 13.5,
                   fontWeight: 700,
                   color: '#e0f7ec',
                 }}
@@ -162,63 +110,55 @@ export default function HomePage() {
             </div>
 
             <div>
-              <div className="hero-circle">
-                <span
-                  className="eyebrow-pill"
+              <div className="hero-showcase">
+                <div
                   style={{
-                    background: '#fff',
-                    color: 'var(--puro-secondary)',
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 800,
                     fontSize: 13,
+                    color: 'var(--puro-secondary)',
+                    textAlign: 'center',
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
                   }}
                 >
-                  <Sparkles size={14} /> 3 Aplikasi, 1 Ekosistem Lokal
-                </span>
+                  3 Aplikasi, 1 Ekosistem Lokal
+                </div>
 
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: 14,
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 12,
                     width: '100%',
                   }}
                 >
                   {[
-                    {
-                      src: '/brand/icon-puro.png',
-                      name: 'Puro',
-                      role: 'Pembeli',
-                    },
-                    {
-                      src: '/brand/icon-puromitra.png',
-                      name: 'PuroMitra',
-                      role: 'UMKM',
-                    },
-                    {
-                      src: '/brand/icon-purodriver.png',
-                      name: 'PuroDriver',
-                      role: 'Driver',
-                    },
+                    { src: '/brand/icon-puro.png', name: 'Puro', role: 'Pembeli' },
+                    { src: '/brand/icon-puromitra.png', name: 'PuroMitra', role: 'UMKM' },
+                    { src: '/brand/icon-purodriver.png', name: 'PuroDriver', role: 'Driver' },
                   ].map((app) => (
-                    <div key={app.name} style={{ textAlign: 'center', color: 'var(--puro-ink)' }}>
+                    <div key={app.name} style={{ textAlign: 'center' }}>
                       <img
                         src={app.src}
                         alt={app.name}
-                        width={96}
-                        height={96}
+                        width={88}
+                        height={88}
                         style={{
                           width: '100%',
+                          maxWidth: 88,
                           height: 'auto',
-                          borderRadius: 22,
+                          borderRadius: 18,
                           border: '2px solid var(--puro-ink)',
-                          boxShadow: '0 4px 0 var(--puro-ink)',
+                          boxShadow: '0 3px 0 var(--puro-ink)',
                         }}
                       />
                       <div
                         style={{
                           fontFamily: 'var(--font-display)',
                           fontWeight: 800,
-                          fontSize: 16,
-                          marginTop: 8,
+                          fontSize: 15,
+                          marginTop: 6,
                         }}
                       >
                         {app.name}
@@ -233,12 +173,11 @@ export default function HomePage() {
                 <div
                   style={{
                     background: '#fff',
-                    border: '2px solid var(--puro-ink)',
-                    borderRadius: 16,
-                    padding: '10px 16px',
-                    fontSize: 13,
+                    border: '1.5px solid var(--puro-ink)',
+                    borderRadius: 10,
+                    padding: '9px 12px',
+                    fontSize: 12.5,
                     fontWeight: 800,
-                    color: 'var(--puro-ink)',
                     textAlign: 'center',
                   }}
                 >
@@ -249,7 +188,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Tilted Accent Marquee Ribbon */}
+        {/* Clean Accent Marquee */}
         <div className="marquee-wrap" aria-hidden="true">
           <div className="marquee-track">
             {[...marqueeItems, ...marqueeItems].map((item, i) => (
@@ -258,7 +197,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* 3. Value Highlights Strip */}
+        {/* Value Highlights */}
         <section className="section">
           <div className="container">
             <div className="grid-3">
@@ -287,25 +226,25 @@ export default function HomePage() {
               ].map((v) => {
                 const Icon = v.icon;
                 return (
-                  <div key={v.title} className="softy-card" style={{ padding: 28 }}>
+                  <div key={v.title} className="softy-card" style={{ padding: 22 }}>
                     <div
                       style={{
-                        width: 56,
-                        height: 56,
-                        borderRadius: 18,
+                        width: 46,
+                        height: 46,
+                        borderRadius: 12,
                         background: v.bg,
                         color: v.color,
                         border: '2px solid var(--puro-ink)',
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        marginBottom: 16,
+                        marginBottom: 14,
                       }}
                     >
-                      <Icon size={26} />
+                      <Icon size={22} />
                     </div>
-                    <h3 style={{ fontSize: 22, marginBottom: 8 }}>{v.title}</h3>
-                    <p style={{ margin: 0, color: 'var(--puro-muted)', fontSize: 15 }}>{v.desc}</p>
+                    <h3 style={{ fontSize: 20, marginBottom: 6 }}>{v.title}</h3>
+                    <p style={{ margin: 0, color: 'var(--puro-muted)', fontSize: 14.5 }}>{v.desc}</p>
                   </div>
                 );
               })}
@@ -313,15 +252,15 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* 4. 3 Layanan Utama & Transparansi Tarif */}
-        <section id="layanan" className="section" style={{ paddingTop: 12 }}>
+        {/* 3 Layanan Utama & Simulasi Tarif */}
+        <section id="layanan" className="section" style={{ paddingTop: 0 }}>
           <div className="container">
-            <div style={{ marginBottom: 32 }}>
+            <div style={{ marginBottom: 24 }}>
               <div className="section-eyebrow">Layanan Fase 1 · Siap Pakai</div>
-              <h2 className="section-h2">Satu Aplikasi untuk Semua Kebutuhan Harian Purworejo</h2>
+              <h2 className="section-h2">Satu Aplikasi untuk Kebutuhan Harian Purworejo</h2>
             </div>
 
-            <div className="grid-3" style={{ marginBottom: 32 }}>
+            <div className="grid-3" style={{ marginBottom: 24 }}>
               {[
                 {
                   badge: 'DELIVERY & SELF-PICKUP',
@@ -355,7 +294,7 @@ export default function HomePage() {
                     <div
                       style={{
                         background: s.band,
-                        padding: '20px 24px',
+                        padding: '14px 18px',
                         borderBottom: '2px solid var(--puro-ink)',
                         display: 'flex',
                         alignItems: 'center',
@@ -366,39 +305,38 @@ export default function HomePage() {
                         style={{
                           fontFamily: 'var(--font-display)',
                           fontWeight: 800,
-                          fontSize: 12,
+                          fontSize: 11.5,
                           letterSpacing: '0.04em',
                         }}
                       >
                         {s.badge}
                       </span>
-                      <Icon size={24} />
+                      <Icon size={20} />
                     </div>
-                    <div style={{ padding: 24 }}>
-                      <h3 style={{ fontSize: 26, marginBottom: 8 }}>{s.title}</h3>
-                      <p style={{ margin: 0, color: 'var(--puro-muted)' }}>{s.desc}</p>
+                    <div style={{ padding: 20 }}>
+                      <h3 style={{ fontSize: 22, marginBottom: 6 }}>{s.title}</h3>
+                      <p style={{ margin: 0, color: 'var(--puro-muted)', fontSize: 14.5 }}>{s.desc}</p>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* Simulasi Tarif Transparan (Live dari @puro/shared) */}
             <div className="grid-2">
               <div className="softy-card" style={{ overflow: 'hidden' }}>
                 <div
                   style={{
                     background: 'var(--puro-surface-yellow)',
-                    padding: '18px 24px',
+                    padding: '14px 20px',
                     borderBottom: '2px solid var(--puro-ink)',
                   }}
                 >
-                  <h3 style={{ fontSize: 22 }}>Contoh Hitungan Delivery (Jarak 3 km)</h3>
-                  <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--puro-muted)' }}>
+                  <h3 style={{ fontSize: 19 }}>Contoh Hitungan Delivery (Jarak 3 km)</h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--puro-muted)' }}>
                     Pesan Rp30.000 di Warung Bu Siti · Bayar QRIS Midtrans
                   </p>
                 </div>
-                <div style={{ padding: 24, display: 'grid', gap: 10 }}>
+                <div style={{ padding: 20, display: 'grid', gap: 8, fontSize: 14.5 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Subtotal Pesanan</span>
                     <span className="softy-price">{formatRp(sampleDelivery.itemsSubtotalRp)}</span>
@@ -415,11 +353,11 @@ export default function HomePage() {
                   </div>
                   <div
                     style={{
-                      borderTop: '2px dashed var(--puro-ink)',
-                      paddingTop: 10,
+                      borderTop: '1.5px dashed var(--puro-ink)',
+                      paddingTop: 8,
                       display: 'flex',
                       justifyContent: 'space-between',
-                      fontSize: 18,
+                      fontSize: 16,
                     }}
                   >
                     <strong>Total Pembeli</strong>
@@ -428,9 +366,9 @@ export default function HomePage() {
                   <div
                     style={{
                       background: 'var(--puro-surface-green)',
-                      borderRadius: 14,
-                      padding: 12,
-                      fontSize: 13,
+                      borderRadius: 10,
+                      padding: 10,
+                      fontSize: 12.5,
                       fontWeight: 700,
                     }}
                   >
@@ -445,16 +383,16 @@ export default function HomePage() {
                 <div
                   style={{
                     background: 'var(--puro-surface-purple)',
-                    padding: '18px 24px',
+                    padding: '14px 20px',
                     borderBottom: '2px solid var(--puro-ink)',
                   }}
                 >
-                  <h3 style={{ fontSize: 22 }}>Contoh Hitungan Ambil Sendiri (Self-Pickup)</h3>
-                  <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--puro-muted)' }}>
+                  <h3 style={{ fontSize: 19 }}>Contoh Hitungan Ambil Sendiri (Self-Pickup)</h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--puro-muted)' }}>
                     Pesan dari rumah, ambil di warung pakai PIN 4-digit tanpa antre
                   </p>
                 </div>
-                <div style={{ padding: 24, display: 'grid', gap: 10 }}>
+                <div style={{ padding: 20, display: 'grid', gap: 8, fontSize: 14.5 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Subtotal Pesanan</span>
                     <span className="softy-price">{formatRp(samplePickup.itemsSubtotalRp)}</span>
@@ -471,11 +409,11 @@ export default function HomePage() {
                   </div>
                   <div
                     style={{
-                      borderTop: '2px dashed var(--puro-ink)',
-                      paddingTop: 10,
+                      borderTop: '1.5px dashed var(--puro-ink)',
+                      paddingTop: 8,
                       display: 'flex',
                       justifyContent: 'space-between',
-                      fontSize: 18,
+                      fontSize: 16,
                     }}
                   >
                     <strong>Total Pembeli</strong>
@@ -484,9 +422,9 @@ export default function HomePage() {
                   <div
                     style={{
                       background: 'var(--puro-surface-purple)',
-                      borderRadius: 14,
-                      padding: 12,
-                      fontSize: 13,
+                      borderRadius: 10,
+                      padding: 10,
+                      fontSize: 12.5,
                       fontWeight: 700,
                     }}
                   >
@@ -498,10 +436,10 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* 5. Full-Bleed Mint 3-Step Cara Pakai */}
+        {/* 3-Step Cara Pakai */}
         <section id="cara-pakai" className="section mint-band">
           <div className="container">
-            <div style={{ marginBottom: 36 }}>
+            <div style={{ marginBottom: 24 }}>
               <div className="section-eyebrow">Cara Pesan · Super Gampang</div>
               <h2 className="section-h2">3 Langkah Pesan di Puro</h2>
             </div>
@@ -509,99 +447,98 @@ export default function HomePage() {
             <div className="grid-3">
               {[
                 {
-                  step: 'Langkah 1',
+                  step: '01',
                   bg: 'var(--puro-accent)',
                   title: 'Pilih Warung atau PuroKirim',
                   desc: 'Masuk 1-klik pakai akun Google, pilih kuliner/barang UMKM terdekat di Purworejo atau tentukan titik jemput-antar paket.',
                 },
                 {
-                  step: 'Langkah 2',
-                  bg: '#fff',
+                  step: '02',
+                  bg: 'var(--puro-surface-purple)',
                   title: 'Pilih Antar Driver / Self-Pickup',
                   desc: 'Bayar praktis pakai QRIS, E-Wallet, Virtual Account (Midtrans), atau Tunai COD sampai Rp50.000.',
                 },
                 {
-                  step: 'Langkah 3',
-                  bg: '#fff',
+                  step: '03',
+                  bg: 'var(--puro-surface-green)',
                   title: 'Pantau Live Map Sampai Tiba',
                   desc: 'Lacak posisi driver real-time, chat langsung di dalam aplikasi, atau tunjukkan PIN 4-digit untuk Ambil Sendiri.',
                 },
               ].map((item) => (
-                <div key={item.step} className="softy-card" style={{ padding: 28 }}>
+                <div key={item.step} className="softy-card" style={{ padding: 22 }}>
                   <span
-                    className="eyebrow-pill"
-                    style={{ background: item.bg, color: 'var(--puro-ink)', marginBottom: 16 }}
+                    className="softy-tag"
+                    style={{ background: item.bg, color: 'var(--puro-ink)', marginBottom: 12 }}
                   >
-                    {item.step}
+                    Langkah {item.step}
                   </span>
-                  <h3 style={{ fontSize: 23, marginBottom: 8 }}>{item.title}</h3>
-                  <p style={{ margin: 0, color: 'var(--puro-muted)' }}>{item.desc}</p>
+                  <h3 style={{ fontSize: 20, marginBottom: 6 }}>{item.title}</h3>
+                  <p style={{ margin: 0, color: 'var(--puro-muted)', fontSize: 14.5 }}>{item.desc}</p>
                 </div>
               ))}
             </div>
 
-            {/* Zona Wave 1 Bar */}
             <div
               className="softy-card"
               style={{
-                marginTop: 28,
-                padding: '20px 26px',
+                marginTop: 20,
+                padding: '16px 20px',
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 16,
+                gap: 12,
+                fontSize: 14,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <ShieldCheck size={28} color="var(--puro-primary)" />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <ShieldCheck size={22} color="var(--puro-primary)" />
                 <div>
                   <strong>Zona Aktif Gelombang 1:</strong>{' '}
                   {WAVE_1_PURWOREJO_ZONES.map((z) => z.name.replace('Kecamatan ', '')).join(' · ')}
                 </div>
               </div>
-              <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--puro-secondary)' }}>
-                Pembayaran aman via Midtrans (QRIS · GoPay · VA) &amp; COD
+              <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--puro-secondary)' }}>
+                Midtrans (QRIS · GoPay · VA) &amp; COD
               </span>
             </div>
           </div>
         </section>
 
-        {/* 6. Duo Kartu Kemitraan (PuroMitra & PuroDriver) */}
+        {/* Duo Kartu Kemitraan */}
         <section id="kemitraan" className="section">
           <div className="container">
-            <div style={{ marginBottom: 32 }}>
+            <div style={{ marginBottom: 24 }}>
               <div className="section-eyebrow">Tumbuh Bareng Purworejo</div>
               <h2 className="section-h2">Gabung Kloter Pertama Mitra Lokal</h2>
             </div>
 
             <div className="grid-2">
-              {/* Kartu PuroMitra */}
               <div
                 className="softy-card"
                 style={{
                   background: 'var(--puro-secondary)',
                   color: '#fff',
-                  padding: 32,
+                  padding: 26,
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  gap: 20,
+                  gap: 18,
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
                     <img
                       src="/brand/icon-puromitra.png"
                       alt="PuroMitra"
-                      width={60}
-                      height={60}
-                      style={{ borderRadius: 16, border: '2px solid var(--puro-ink)' }}
+                      width={52}
+                      height={52}
+                      style={{ borderRadius: 14, border: '2px solid var(--puro-ink)' }}
                     />
                     <div>
                       <span
                         style={{
-                          fontSize: 12,
+                          fontSize: 11,
                           fontWeight: 800,
                           color: 'var(--puro-accent)',
                           letterSpacing: '0.06em',
@@ -609,61 +546,60 @@ export default function HomePage() {
                       >
                         UNTUK WARUNG &amp; TOKO UMKM
                       </span>
-                      <h3 style={{ fontSize: 30, color: '#fff' }}>PuroMitra</h3>
+                      <h3 style={{ fontSize: 26, color: '#fff' }}>PuroMitra</h3>
                     </div>
                   </div>
-                  <p style={{ color: '#f1e8ff', margin: '0 0 18px' }}>
+                  <p style={{ color: '#f1e8ff', margin: '0 0 14px', fontSize: 14.5 }}>
                     Perluas jangkauan pembeli se-Purworejo tanpa tercekik potongan besar. Gratis
                     dibantu foto &amp; input menu untuk 40 UMKM kloter pertama!
                   </p>
-                  <div style={{ display: 'grid', gap: 8, fontSize: 15, fontWeight: 700 }}>
+                  <div style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 700 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Komisi ringan cuma 5%
+                      <CheckCircle2 size={16} color="#F6C945" /> Komisi ringan cuma 5%
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Pencairan transparan H+1–H+2 hari
+                      <CheckCircle2 size={16} color="#F6C945" /> Pencairan transparan H+1–H+2 hari
                       kerja
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Dapat stiker QR toko siap tempel
+                      <CheckCircle2 size={16} color="#F6C945" /> Dapat stiker QR toko siap tempel
                     </div>
                   </div>
                 </div>
                 <a
                   href="https://wa.me/6281234567890?text=Halo%20Admin%20Puro%2C%20saya%20mau%20daftar%20UMKM%20PuroMitra"
                   className="softy-btn softy-btn-accent"
-                  style={{ padding: '13px 22px', fontSize: 16, alignSelf: 'flex-start' }}
+                  style={{ padding: '11px 18px', fontSize: 15, alignSelf: 'flex-start' }}
                 >
                   Daftar UMKM PuroMitra →
                 </a>
               </div>
 
-              {/* Kartu PuroDriver */}
               <div
                 className="softy-card"
                 style={{
                   background: 'var(--puro-primary-deep)',
                   color: '#fff',
-                  padding: 32,
+                  padding: 26,
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  gap: 20,
+                  gap: 18,
                 }}
               >
                 <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
                     <img
                       src="/brand/icon-purodriver.png"
                       alt="PuroDriver"
-                      width={60}
-                      height={60}
-                      style={{ borderRadius: 16, border: '2px solid var(--puro-ink)' }}
+                      width={52}
+                      height={52}
+                      style={{ borderRadius: 14, border: '2px solid var(--puro-ink)' }}
                     />
                     <div>
                       <span
                         style={{
-                          fontSize: 12,
+                          fontSize: 11,
                           fontWeight: 800,
                           color: 'var(--puro-accent)',
                           letterSpacing: '0.06em',
@@ -671,23 +607,23 @@ export default function HomePage() {
                       >
                         UNTUK DRIVER &amp; KURIR LOKAL
                       </span>
-                      <h3 style={{ fontSize: 30, color: '#fff' }}>PuroDriver</h3>
+                      <h3 style={{ fontSize: 26, color: '#fff' }}>PuroDriver</h3>
                     </div>
                   </div>
-                  <p style={{ color: '#dbf3e7', margin: '0 0 18px' }}>
+                  <p style={{ color: '#dbf3e7', margin: '0 0 14px', fontSize: 14.5 }}>
                     Cari penghasilan fleksibel di kota sendiri. Antar makanan, barang UMKM, dan
                     paket PuroKirim dengan sistem auto-offer yang aman.
                   </p>
-                  <div style={{ display: 'grid', gap: 8, fontSize: 15, fontWeight: 700 }}>
+                  <div style={{ display: 'grid', gap: 6, fontSize: 14, fontWeight: 700 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Bawa pulang 90% ongkir bersih
+                      <CheckCircle2 size={16} color="#F6C945" /> Bawa pulang 90% ongkir bersih
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Order masuk otomatis ke driver
+                      <CheckCircle2 size={16} color="#F6C945" /> Order masuk otomatis ke driver
                       terdekat
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <CheckCircle2 size={18} color="#F6C945" /> Jam kerja bebas (Online/Offline
+                      <CheckCircle2 size={16} color="#F6C945" /> Jam kerja bebas (Online/Offline
                       kapan saja)
                     </div>
                   </div>
@@ -695,7 +631,7 @@ export default function HomePage() {
                 <a
                   href="https://wa.me/6281234567890?text=Halo%20Admin%20Puro%2C%20saya%20mau%20daftar%20PuroDriver"
                   className="softy-btn softy-btn-accent"
-                  style={{ padding: '13px 22px', fontSize: 16, alignSelf: 'flex-start' }}
+                  style={{ padding: '11px 18px', fontSize: 15, alignSelf: 'flex-start' }}
                 >
                   Daftar Mitra PuroDriver →
                 </a>
@@ -704,29 +640,21 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* 7. FAQ 2-Kolom */}
-        <section id="faq" className="section" style={{ paddingTop: 12 }}>
+        {/* FAQ 2-Kolom (Clean Responsive — NO inline grid override!) */}
+        <section id="faq" className="section" style={{ paddingTop: 0 }}>
           <div className="container">
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(260px, 360px) 1fr',
-                gap: 40,
-                alignItems: 'start',
-              }}
-              className="grid-2"
-            >
+            <div className="faq-grid">
               <div>
                 <div className="section-eyebrow">Pertanyaan Umum</div>
                 <h2 className="section-h2">Masih Ada yang Bikin Penasaran?</h2>
-                <p style={{ color: 'var(--puro-muted)', marginBottom: 20 }}>
+                <p style={{ color: 'var(--puro-muted)', marginBottom: 18, fontSize: 15 }}>
                   Tim Customer Service Puro siap bantu setiap hari pukul{' '}
                   <strong>08.00 – 21.00 WIB</strong>.
                 </p>
                 <a
                   href="https://wa.me/6281234567890?text=Halo%20CS%20Puro%2C%20saya%20ingin%20bertanya"
                   className="softy-btn softy-btn-primary"
-                  style={{ padding: '12px 22px', fontSize: 15 }}
+                  style={{ padding: '11px 18px', fontSize: 14.5 }}
                 >
                   Tanya CS Puro via WhatsApp
                 </a>
@@ -736,13 +664,13 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* 8. Pre-Footer Accent CTA & Deep Footer */}
+        {/* Pre-Footer & Footer */}
         <section
           id="unduh"
           style={{
             background: 'var(--puro-primary-deep)',
             color: '#fff',
-            padding: '72px 0 40px',
+            padding: '56px 0 36px',
             borderTop: '2px solid var(--puro-ink)',
           }}
         >
@@ -752,40 +680,37 @@ export default function HomePage() {
               style={{
                 background: 'var(--puro-accent)',
                 color: 'var(--puro-ink)',
-                padding: '36px 32px',
-                borderRadius: 32,
-                boxShadow: '0 6px 0 var(--puro-ink)',
+                padding: '28px 26px',
+                borderRadius: 20,
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 24,
-                marginBottom: 48,
+                gap: 20,
+                marginBottom: 40,
               }}
             >
-              <div style={{ maxWidth: 620 }}>
-                <h2 style={{ fontSize: 'clamp(28px, 3vw, 40px)', marginBottom: 10 }}>
+              <div style={{ maxWidth: 600 }}>
+                <h2 style={{ fontSize: 'clamp(24px, 2.6vw, 34px)', marginBottom: 8 }}>
                   Siap Dukung UMKM &amp; Driver Lokal Purworejo?
                 </h2>
-                <p style={{ margin: 0, fontWeight: 700, fontSize: 16 }}>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>
                   Segera hadir di Google Play Store: Puro (Pembeli), PuroMitra (UMKM), dan
                   PuroDriver (Kurir).
                 </p>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <a
-                  href="#kemitraan"
-                  className="softy-btn"
-                  style={{
-                    background: 'var(--puro-ink)',
-                    color: '#fff',
-                    padding: '14px 24px',
-                    fontSize: 16,
-                  }}
-                >
-                  Gabung Closed Beta Purworejo
-                </a>
-              </div>
+              <a
+                href="#kemitraan"
+                className="softy-btn"
+                style={{
+                  background: 'var(--puro-ink)',
+                  color: '#fff',
+                  padding: '12px 20px',
+                  fontSize: 15,
+                }}
+              >
+                Gabung Closed Beta Purworejo
+              </a>
             </div>
 
             <div
@@ -793,21 +718,23 @@ export default function HomePage() {
                 display: 'flex',
                 flexWrap: 'wrap',
                 justifyContent: 'space-between',
-                gap: 24,
-                paddingBottom: 28,
+                gap: 20,
+                paddingBottom: 24,
                 borderBottom: '1px solid rgba(255,255,255,0.2)',
               }}
             >
               <div>
-                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 28 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 26 }}>
                   puro
                 </div>
-                <p style={{ margin: '6px 0 0', color: '#cde7da', maxWidth: 340, fontSize: 14 }}>
+                <p style={{ margin: '4px 0 0', color: '#cde7da', maxWidth: 320, fontSize: 13.5 }}>
                   Super-app lokal Kabupaten Purworejo untuk kuliner, belanja UMKM, dan kirim paket
                   instan.
                 </p>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, fontSize: 14, fontWeight: 700 }}>
+              <div
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 20, fontSize: 14, fontWeight: 700 }}
+              >
                 <Link href="/privacy" style={{ color: 'var(--puro-accent)' }}>
                   Kebijakan Privasi
                 </Link>
@@ -823,20 +750,19 @@ export default function HomePage() {
               </div>
             </div>
 
-            <div style={{ paddingTop: 20, fontSize: 13, color: '#b4dac7' }}>
+            <div style={{ paddingTop: 18, fontSize: 12.5, color: '#b4dac7' }}>
               © 2027 Puro — Kabupaten Purworejo, Jawa Tengah. Seluruh hak cipta dilindungi.
             </div>
           </div>
         </section>
       </main>
 
-      {/* 9. Floating WhatsApp CS FAB */}
       <a
         href="https://wa.me/6281234567890?text=Halo%20CS%20Puro%2C%20saya%20butuh%20bantuan"
         className="wa-fab"
         aria-label="Hubungi Customer Service Puro via WhatsApp"
       >
-        <Headphones size={22} />
+        <Headphones size={18} />
         <span>CS Puro</span>
       </a>
     </>

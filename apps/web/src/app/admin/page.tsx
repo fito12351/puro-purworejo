@@ -9,10 +9,12 @@ import {
   Headphones,
   LayoutDashboard,
   MapPin,
+  Menu,
   Settings,
   ShieldCheck,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
 import {
   calculateOrderBreakdown,
@@ -37,6 +39,7 @@ function rp(n: number): string {
 
 export default function AdminDashboardPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [config, setConfig] = useState<SystemConfig>(DEFAULT_SYSTEM_CONFIG);
   const [zones, setZones] = useState([
     ...WAVE_1_PURWOREJO_ZONES.map((z) => ({ ...z })),
@@ -108,7 +111,7 @@ export default function AdminDashboardPage() {
     {
       orderCode: 'PURO-20261230-0021',
       service: 'PURO_KIRIM',
-      route: 'Alun-Alun Purworejo → Stasiun Kutoarjo (10.4 km)',
+      route: 'Alun-Alun Purworejo → Stasiun Kutoarjo (10,4 km)',
       attempts: 5,
       assignedDriver: '' as string,
     },
@@ -133,7 +136,7 @@ export default function AdminDashboardPage() {
       },
       {
         id: 'dispatch',
-        label: 'Live & Fallback Dispatch',
+        label: 'Fallback Dispatch',
         icon: Truck,
         badge: needsDispatch.filter((d) => !d.assignedDriver).length,
       },
@@ -144,8 +147,8 @@ export default function AdminDashboardPage() {
         icon: Banknote,
         badge: withdraws.filter((w) => w.status === 'REQUESTED').length,
       },
-      { id: 'geofence', label: 'Geofencing Purworejo', icon: MapPin },
-      { id: 'config', label: 'Tarif & Komisi Dinamis', icon: Settings },
+      { id: 'geofence', label: 'Geofencing', icon: MapPin },
+      { id: 'config', label: 'Tarif & Komisi', icon: Settings },
       {
         id: 'cs',
         label: 'Helpdesk CS',
@@ -154,33 +157,82 @@ export default function AdminDashboardPage() {
       },
     ];
 
+  const activeLabel = navItems.find((i) => i.id === tab)?.label ?? 'Dashboard';
+
   return (
     <div className="admin-shell">
-      {/* Sidebar */}
-      <aside className="admin-sidebar">
+      {/* Clean Sticky Mobile Topbar (Phone/Tablet) */}
+      <header className="admin-mobile-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="admin-mobile-menu-btn"
+            onClick={() => setDrawerOpen(true)}
+            aria-label="Buka menu admin"
+          >
+            <Menu size={19} />
+          </button>
+          <img
+            src="/brand/icon-puro.png"
+            alt="Puro"
+            width={28}
+            height={28}
+            style={{ borderRadius: 7, border: '1.5px solid #F6C945' }}
+          />
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17 }}>
+            {activeLabel}
+          </span>
+        </div>
+        <Link href="/" style={{ fontSize: 12, fontWeight: 700, color: '#F6C945' }}>
+          Beranda
+        </Link>
+      </header>
+
+      {/* Backdrop for Mobile Drawer */}
+      <div
+        className={`admin-backdrop ${drawerOpen ? 'open' : ''}`}
+        onClick={() => setDrawerOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* Sidebar (Desktop Sticky / Mobile Slide-Over Drawer) */}
+      <aside className={`admin-sidebar ${drawerOpen ? 'open' : ''}`}>
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: 10,
-            padding: '0 8px 18px',
+            padding: '0 6px 14px',
             borderBottom: '1px solid rgba(255,255,255,0.14)',
             marginBottom: 8,
           }}
         >
-          <img
-            src="/brand/icon-puro.png"
-            alt="Puro"
-            width={40}
-            height={40}
-            style={{ borderRadius: 10, border: '2px solid #F6C945' }}
-          />
-          <div>
-            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22 }}>
-              Puro Admin
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <img
+              src="/brand/icon-puro.png"
+              alt="Puro"
+              width={34}
+              height={34}
+              style={{ borderRadius: 8, border: '1.5px solid #F6C945' }}
+            />
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 18 }}>
+                Puro Admin
+              </div>
+              <div style={{ fontSize: 11, color: '#9bc4af' }}>Backoffice Purworejo</div>
             </div>
-            <div style={{ fontSize: 11, color: '#a5cbb7' }}>Backoffice Purworejo</div>
           </div>
+          {drawerOpen && (
+            <button
+              type="button"
+              className="admin-mobile-menu-btn"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Tutup menu admin"
+            >
+              <X size={18} />
+            </button>
+          )}
         </div>
 
         {navItems.map((item) => {
@@ -190,20 +242,21 @@ export default function AdminDashboardPage() {
               key={item.id}
               type="button"
               className={`admin-nav-btn ${tab === item.id ? 'active' : ''}`}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setTab(item.id);
+                setDrawerOpen(false);
+              }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                <Icon size={18} />
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                <Icon size={16} />
                 {item.label}
               </span>
               {item.badge ? (
                 <span
+                  className="admin-badge"
                   style={{
                     background: tab === item.id ? 'var(--puro-ink)' : 'var(--puro-danger)',
                     color: '#fff',
-                    borderRadius: 999,
-                    padding: '1px 8px',
-                    fontSize: 12,
                   }}
                 >
                   {item.badge}
@@ -213,14 +266,14 @@ export default function AdminDashboardPage() {
           );
         })}
 
-        <div style={{ marginTop: 'auto', paddingTop: 20 }}>
+        <div style={{ marginTop: 'auto', paddingTop: 16 }}>
           <Link
             href="/"
             style={{
               display: 'block',
               textAlign: 'center',
-              padding: '10px 12px',
-              borderRadius: 12,
+              padding: '9px 12px',
+              borderRadius: 8,
               border: '1px solid rgba(255,255,255,0.2)',
               fontSize: 13,
               fontWeight: 700,
@@ -232,471 +285,521 @@ export default function AdminDashboardPage() {
         </div>
       </aside>
 
-      {/* Main Workspace */}
-      <main style={{ padding: '28px 32px' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            marginBottom: 24,
-          }}
-        >
-          <div>
-            <div className="section-eyebrow">Panel Operasional · Kabupaten Purworejo</div>
-            <h1 style={{ fontSize: 30 }}>
-              {navItems.find((i) => i.id === tab)?.label ?? 'Dashboard'}
-            </h1>
-          </div>
-          <span
-            className="eyebrow-pill"
-            style={{ background: 'var(--puro-surface-green)', color: 'var(--puro-primary-deep)' }}
+      {/* Main Content */}
+      <main className="admin-main">
+        <div className="admin-content">
+          {/* Compact Page Header */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              paddingBottom: 14,
+              borderBottom: '1.5px solid #dce6e1',
+            }}
           >
-            Mode Settlement: Tanpa Dana Talangan (H+1–H+2 Hari Kerja)
-          </span>
-        </div>
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: 'var(--puro-secondary)' }}>
+                PANEL OPERASIONAL · KABUPATEN PURWOREJO
+              </div>
+              <h1 style={{ fontSize: 24, marginTop: 2 }}>{activeLabel}</h1>
+            </div>
+            <span
+              className="admin-badge"
+              style={{
+                background: 'var(--puro-surface-green)',
+                color: 'var(--puro-primary-deep)',
+                border: '1px solid #b8d9c8',
+                padding: '6px 10px',
+                fontSize: 12,
+              }}
+            >
+              Settlement: Tanpa Dana Talangan (H+1–H+2 Hari Kerja)
+            </span>
+          </div>
 
-        {/* TAB: OVERVIEW */}
-        {tab === 'overview' && (
-          <div style={{ display: 'grid', gap: 24 }}>
-            <div className="grid-3">
-              {[
-                { label: 'Order Hari Ini', value: '64 Order', sub: '93.7% selesai sukses', bg: '#fff' },
-                {
-                  label: 'GMV Hari Ini',
-                  value: 'Rp2.480.000',
-                  sub: 'Pendapatan bersih Puro: Rp276.500',
-                  bg: 'var(--puro-surface-yellow)',
-                },
-                {
-                  label: 'Driver Online Purworejo',
-                  value: '18 Driver',
-                  sub: 'Wave 1: Purworejo Kota – Kutoarjo',
-                  bg: 'var(--puro-surface-green)',
-                },
-              ].map((card) => (
-                <div key={card.label} className="softy-card" style={{ padding: 22, background: card.bg }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--puro-muted)' }}>
-                    {card.label}
+          {/* TAB: OVERVIEW */}
+          {tab === 'overview' && (
+            <>
+              <div className="admin-kpi-grid">
+                {[
+                  { label: 'Order Hari Ini', value: '64 Order', sub: '93,7% selesai sukses', accent: '#1F8A5B' },
+                  {
+                    label: 'GMV Hari Ini',
+                    value: 'Rp2.480.000',
+                    sub: 'Pendapatan Puro: Rp276.500',
+                    accent: '#6D3BB3',
+                  },
+                  {
+                    label: 'Driver Online',
+                    value: '18 Driver',
+                    sub: 'Wave 1: Purworejo – Kutoarjo',
+                    accent: '#D4A017',
+                  },
+                ].map((card) => (
+                  <div
+                    key={card.label}
+                    className="admin-card"
+                    style={{ borderTop: `4px solid ${card.accent}` }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--puro-muted)' }}>
+                      {card.label}
+                    </div>
+                    <div className="softy-price" style={{ fontSize: 24, margin: '4px 0' }}>
+                      {card.value}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--puro-muted)' }}>{card.sub}</div>
                   </div>
-                  <div className="softy-price" style={{ fontSize: 32, margin: '6px 0' }}>
-                    {card.value}
+                ))}
+              </div>
+
+              <div className="admin-card">
+                <h2 style={{ fontSize: 17, marginBottom: 12 }}>Tindakan Cepat Hari Ini</h2>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-accent"
+                    onClick={() => setTab('settlement')}
+                  >
+                    Konfirmasi Batch Settlement Midtrans
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => setTab('withdraw')}
+                  >
+                    Antrean Withdraw ({withdraws.filter((w) => w.status === 'REQUESTED').length})
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    onClick={() => setTab('cs')}
+                  >
+                    Inbox Helpdesk CS ({tickets.filter((t) => t.status === 'OPEN').length})
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* TAB: VERIFIKASI MITRA */}
+          {tab === 'verifikasi' && (
+            <div className="admin-card">
+              <p style={{ margin: '0 0 14px', color: 'var(--puro-muted)', fontSize: 13.5 }}>
+                Dokumen KYC (KTP, Selfie KTP, SIM C, STNK) diakses via <em>Presigned URL</em> 5
+                menit dari bucket privat <code>puro-private-kyc</code>.
+              </p>
+              <div className="table-wrap">
+                <table className="softy-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nama Mitra</th>
+                      <th>Role</th>
+                      <th>Area</th>
+                      <th>Rekening</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pendingMitra.map((m) => (
+                      <tr key={m.id}>
+                        <td><strong>{m.id}</strong></td>
+                        <td>{m.name}</td>
+                        <td>{m.type}</td>
+                        <td>{m.area}</td>
+                        <td>{m.bank}</td>
+                        <td>
+                          {m.status === 'APPROVED' ? (
+                            <span style={{ color: 'var(--puro-success)', fontWeight: 800 }}>
+                              ✓ Disetujui
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-primary"
+                              onClick={() =>
+                                setPendingMitra((prev) =>
+                                  prev.map((x) => (x.id === m.id ? { ...x, status: 'APPROVED' } : x)),
+                                )
+                              }
+                            >
+                              Approve KYC
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: FALLBACK DISPATCH */}
+          {tab === 'dispatch' && (
+            <div className="admin-card" style={{ display: 'grid', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+                <AlertTriangle size={18} color="var(--puro-danger)" />
+                <strong>Order Eskalasi (`NEEDS_ADMIN_DISPATCH`) — Gagal Auto-Offer 5 Kandidat</strong>
+              </div>
+              {needsDispatch.map((ord) => (
+                <div
+                  key={ord.orderCode}
+                  style={{
+                    border: '1.5px solid #cfdcd5',
+                    borderRadius: 10,
+                    padding: 14,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    background: ord.assignedDriver ? 'var(--puro-surface-green)' : '#fffdf4',
+                  }}
+                >
+                  <div>
+                    <strong>{ord.orderCode}</strong> ({ord.service})
+                    <div style={{ fontSize: 13.5, color: 'var(--puro-muted)' }}>{ord.route}</div>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--puro-muted)' }}>
-                    {card.sub}
-                  </div>
+                  {ord.assignedDriver ? (
+                    <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--puro-primary-deep)' }}>
+                      ✓ Ditugaskan ke {ord.assignedDriver}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-primary"
+                      onClick={() =>
+                        setNeedsDispatch((prev) =>
+                          prev.map((x) =>
+                            x.orderCode === ord.orderCode
+                              ? { ...x, assignedDriver: 'Budi Santoso (Kutoarjo)' }
+                              : x,
+                          ),
+                        )
+                      }
+                    >
+                      Assign Manual Driver
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
+          )}
 
-            <div className="softy-card" style={{ padding: 24 }}>
-              <h2 style={{ fontSize: 22, marginBottom: 12 }}>Tindakan Cepat Hari Ini</h2>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                <button
-                  type="button"
-                  className="softy-btn softy-btn-accent"
-                  style={{ padding: '10px 18px' }}
-                  onClick={() => setTab('settlement')}
-                >
-                  Konfirmasi Batch Settlement Midtrans
-                </button>
-                <button
-                  type="button"
-                  className="softy-btn softy-btn-primary"
-                  style={{ padding: '10px 18px' }}
-                  onClick={() => setTab('withdraw')}
-                >
-                  Proses Antrean Withdraw ({withdraws.filter((w) => w.status === 'REQUESTED').length})
-                </button>
-                <button
-                  type="button"
-                  className="softy-btn softy-btn-secondary"
-                  style={{ padding: '10px 18px' }}
-                  onClick={() => setTab('cs')}
-                >
-                  Buka Inbox Helpdesk CS ({tickets.filter((t) => t.status === 'OPEN').length})
-                </button>
+          {/* TAB: SETTLEMENT MIDTRANS */}
+          {tab === 'settlement' && (
+            <div className="admin-card" style={{ display: 'grid', gap: 14 }}>
+              <div>
+                <h2 style={{ fontSize: 18, marginBottom: 4 }}>
+                  Konfirmasi Batch Settlement Midtrans (Pending → Available)
+                </h2>
+                <p style={{ margin: 0, color: 'var(--puro-muted)', fontSize: 13.5 }}>
+                  Cocokkan dana yang masuk ke rekening bank khusus Puro dari Midtrans MAP (H+1 s/d
+                  H+2 hari kerja), lalu konfirmasi agar saldo berpindah atomik dari{' '}
+                  <code>pending_balance</code> ke <code>available_balance</code>.
+                </p>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB: VERIFIKASI MITRA */}
-        {tab === 'verifikasi' && (
-          <div className="softy-card" style={{ padding: 24 }}>
-            <p style={{ marginTop: 0, color: 'var(--puro-muted)', fontSize: 14 }}>
-              Dokumen KYC (KTP, Selfie KTP, SIM C, STNK) dibuka melalui <em>Presigned URL</em> privat
-              berdurasi 5 menit (bucket <code>puro-private-kyc</code>).
-            </p>
-            <div className="table-wrap">
-              <table className="softy-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Nama Mitra</th>
-                    <th>Role</th>
-                    <th>Area</th>
-                    <th>Rekening</th>
-                    <th>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pendingMitra.map((m) => (
-                    <tr key={m.id}>
-                      <td><strong>{m.id}</strong></td>
-                      <td>{m.name}</td>
-                      <td>{m.type}</td>
-                      <td>{m.area}</td>
-                      <td>{m.bank}</td>
-                      <td>
-                        {m.status === 'APPROVED' ? (
-                          <span style={{ color: 'var(--puro-success)', fontWeight: 800 }}>
-                            ✓ Disetujui
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="softy-btn softy-btn-primary"
-                            style={{ padding: '6px 14px', fontSize: 13 }}
-                            onClick={() =>
-                              setPendingMitra((prev) =>
-                                prev.map((x) => (x.id === m.id ? { ...x, status: 'APPROVED' } : x)),
-                              )
-                            }
-                          >
-                            Approve KYC
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB: FALLBACK DISPATCH */}
-        {tab === 'dispatch' && (
-          <div className="softy-card" style={{ padding: 24 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-              <AlertTriangle color="var(--puro-danger)" />
-              <strong>Order Eskalasi (`NEEDS_ADMIN_DISPATCH`) — Gagal Auto-Offer 5 Kandidat</strong>
-            </div>
-            {needsDispatch.map((ord) => (
               <div
-                key={ord.orderCode}
                 style={{
-                  border: '2px solid var(--puro-ink)',
-                  borderRadius: 16,
+                  background: settlementReleased ? 'var(--puro-surface-green)' : '#fffdf4',
+                  border: '1.5px solid #cfdcd5',
+                  borderRadius: 10,
                   padding: 16,
                   display: 'flex',
                   flexWrap: 'wrap',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 12,
-                  background: ord.assignedDriver ? 'var(--puro-surface-green)' : 'var(--puro-surface-yellow)',
+                  gap: 14,
                 }}
               >
                 <div>
-                  <strong>{ord.orderCode}</strong> ({ord.service})
-                  <div style={{ fontSize: 14 }}>{ord.route}</div>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>
+                    Batch STL-20261230-01 · 42 Transaksi QRIS/VA Lunas
+                  </div>
+                  <div className="softy-price" style={{ fontSize: 20, margin: '4px 0' }}>
+                    Dana Masuk Bank: Rp1.842.000 (MDR QRIS: Rp0)
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--puro-muted)' }}>
+                    PuroMitra: Rp1.387.000 · PuroDriver: Rp268.200
+                  </div>
                 </div>
-                {ord.assignedDriver ? (
-                  <span style={{ fontWeight: 800, color: 'var(--puro-primary-deep)' }}>
-                    ✓ Ditugaskan manual ke {ord.assignedDriver}
+                {settlementReleased ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontWeight: 800,
+                      fontSize: 13.5,
+                      color: 'var(--puro-primary-deep)',
+                    }}
+                  >
+                    <CheckCircle2 size={18} /> Batch Terkonfirmasi &amp; Saldo Dilepas
                   </span>
                 ) : (
                   <button
                     type="button"
-                    className="softy-btn softy-btn-primary"
-                    style={{ padding: '8px 16px', fontSize: 14 }}
-                    onClick={() =>
-                      setNeedsDispatch((prev) =>
-                        prev.map((x) =>
-                          x.orderCode === ord.orderCode
-                            ? { ...x, assignedDriver: 'Budi Santoso (Kutoarjo)' }
-                            : x,
-                        ),
-                      )
-                    }
+                    className="admin-btn admin-btn-primary"
+                    onClick={() => setSettlementReleased(true)}
                   >
-                    Assign Manual ke Driver Terdekat
+                    Konfirmasi Cair → Lepas Saldo
                   </button>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* TAB: SETTLEMENT MIDTRANS */}
-        {tab === 'settlement' && (
-          <div className="softy-card" style={{ padding: 24 }}>
-            <h2 style={{ fontSize: 22, marginBottom: 8 }}>
-              Konfirmasi Batch Settlement Midtrans (Pending → Available)
-            </h2>
-            <p style={{ marginTop: 0, color: 'var(--puro-muted)' }}>
-              Cocokkan dana yang masuk ke rekening bank khusus Puro dari Midtrans MAP (H+1 s/d H+2
-              hari kerja), lalu klik Konfirmasi agar saldo PuroMitra &amp; PuroDriver berpindah dari{' '}
-              <code>pending_balance</code> ke <code>available_balance</code> secara atomik.
-            </p>
-            <div
-              style={{
-                background: settlementReleased
-                  ? 'var(--puro-surface-green)'
-                  : 'var(--puro-surface-yellow)',
-                border: '2px solid var(--puro-ink)',
-                borderRadius: 18,
-                padding: 20,
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 16,
-              }}
-            >
-              <div>
-                <strong>Batch STL-20261230-01</strong> · 42 Transaksi QRIS/VA Lunas
-                <div className="softy-price" style={{ fontSize: 22, marginTop: 4 }}>
-                  Dana Mendarat di Bank: Rp1.842.000 (MDR QRIS: Rp0)
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--puro-muted)' }}>
-                  Lepas ke PuroMitra: Rp1.387.000 · Lepas ke PuroDriver: Rp268.200
-                </div>
-              </div>
-              {settlementReleased ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, color: 'var(--puro-primary-deep)' }}>
-                  <CheckCircle2 size={20} /> Batch Terkonfirmasi &amp; Saldo Dilepas!
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className="softy-btn softy-btn-primary"
-                  style={{ padding: '12px 20px', fontSize: 15 }}
-                  onClick={() => setSettlementReleased(true)}
-                >
-                  Konfirmasi Dana Cair ke Bank → Lepas Saldo
-                </button>
-              )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* TAB: WITHDRAW */}
-        {tab === 'withdraw' && (
-          <div className="softy-card" style={{ padding: 24 }}>
-            <div className="table-wrap">
-              <table className="softy-table">
-                <thead>
-                  <tr>
-                    <th>Kode</th>
-                    <th>Mitra</th>
-                    <th>Tujuan Transfer</th>
-                    <th>Nominal (Available)</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {withdraws.map((w) => (
-                    <tr key={w.code}>
-                      <td><strong>{w.code}</strong></td>
-                      <td>{w.partner}</td>
-                      <td>{w.bank}</td>
-                      <td className="softy-price">{rp(w.amountRp)}</td>
-                      <td>
-                        {w.status === 'COMPLETED' ? (
-                          <span style={{ color: 'var(--puro-success)', fontWeight: 800 }}>
-                            ✓ Selesai Ditransfer
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="softy-btn softy-btn-accent"
-                            style={{ padding: '6px 14px', fontSize: 13 }}
-                            onClick={() =>
-                              setWithdraws((prev) =>
-                                prev.map((x) =>
-                                  x.code === w.code ? { ...x, status: 'COMPLETED' } : x,
-                                ),
-                              )
-                            }
-                          >
-                            Tandai Selesai Transfer
-                          </button>
-                        )}
-                      </td>
+          {/* TAB: WITHDRAW */}
+          {tab === 'withdraw' && (
+            <div className="admin-card">
+              <div className="table-wrap">
+                <table className="softy-table">
+                  <thead>
+                    <tr>
+                      <th>Kode</th>
+                      <th>Mitra</th>
+                      <th>Tujuan Transfer</th>
+                      <th>Nominal</th>
+                      <th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {withdraws.map((w) => (
+                      <tr key={w.code}>
+                        <td><strong>{w.code}</strong></td>
+                        <td>{w.partner}</td>
+                        <td>{w.bank}</td>
+                        <td className="softy-price">{rp(w.amountRp)}</td>
+                        <td>
+                          {w.status === 'COMPLETED' ? (
+                            <span style={{ color: 'var(--puro-success)', fontWeight: 800 }}>
+                              ✓ Selesai
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-accent"
+                              onClick={() =>
+                                setWithdraws((prev) =>
+                                  prev.map((x) =>
+                                    x.code === w.code ? { ...x, status: 'COMPLETED' } : x,
+                                  ),
+                                )
+                              }
+                            >
+                              Tandai Selesai
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* TAB: GEOFENCING */}
-        {tab === 'geofence' && (
-          <div className="softy-card" style={{ padding: 24 }}>
-            <p style={{ marginTop: 0, color: 'var(--puro-muted)' }}>
-              Aktifkan atau nonaktifkan zona kecamatan Purworejo untuk layanan <strong>Delivery</strong>{' '}
-              tanpa update aplikasi Play Store. <em>Self-Pickup</em> tetap bebas se-Purworejo.
-            </p>
-            <div className="grid-3">
-              {zones.map((z) => (
+          {/* TAB: GEOFENCING */}
+          {tab === 'geofence' && (
+            <div className="admin-card">
+              <p style={{ margin: '0 0 14px', color: 'var(--puro-muted)', fontSize: 13.5 }}>
+                Aktifkan atau nonaktifkan zona kecamatan Purworejo untuk layanan <strong>Delivery</strong>{' '}
+                tanpa update aplikasi Play Store. <em>Self-Pickup</em> tetap bebas se-Purworejo.
+              </p>
+              <div className="admin-zone-grid">
+                {zones.map((z) => (
+                  <div
+                    key={z.code}
+                    style={{
+                      border: '1.5px solid #cfdcd5',
+                      borderRadius: 10,
+                      padding: 12,
+                      background: z.isActive ? 'var(--puro-surface-green)' : '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14 }}>{z.name}</div>
+                      <div style={{ fontSize: 12, color: 'var(--puro-muted)' }}>
+                        Wave {z.wave} · {z.isActive ? 'Aktif' : 'Nonaktif'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={`admin-btn ${z.isActive ? 'admin-btn-primary' : ''}`}
+                      style={{ padding: '5px 12px', fontSize: 12 }}
+                      onClick={() =>
+                        setZones((prev) =>
+                          prev.map((x) =>
+                            x.code === z.code ? { ...x, isActive: !x.isActive } : x,
+                          ),
+                        )
+                      }
+                    >
+                      {z.isActive ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: CONFIG DINAMIS */}
+          {tab === 'config' && (
+            <div className="grid-2">
+              <div className="admin-card" style={{ display: 'grid', gap: 12 }}>
+                <h2 style={{ fontSize: 17 }}>Pengaturan Tarif &amp; Komisi</h2>
+                {[
+                  { label: 'Komisi UMKM (bps: 500 = 5%)', key: 'merchantCommissionBps' as const },
+                  { label: 'Potongan Ongkir Driver (bps: 1000 = 10%)', key: 'driverCommissionBps' as const },
+                  { label: 'Biaya Layanan Delivery (Rp)', key: 'buyerFeeDeliveryRp' as const },
+                  { label: 'Biaya Layanan Self-Pickup (Rp)', key: 'buyerFeeSelfPickupRp' as const },
+                  { label: 'Ongkir Dasar 2 km Pertama (Rp)', key: 'baseDeliveryFeeRp' as const },
+                  { label: 'Tarif Tambahan per km (Rp)', key: 'perKmDeliveryFeeRp' as const },
+                  { label: 'Batas Maksimal COD (Rp)', key: 'maxCodAmountRp' as const },
+                ].map((field) => (
+                  <label key={field.key} style={{ display: 'grid', gap: 4, fontSize: 13, fontWeight: 700 }}>
+                    {field.label}
+                    <input
+                      type="number"
+                      value={config[field.key]}
+                      onChange={(e) =>
+                        setConfig((prev) => ({
+                          ...prev,
+                          [field.key]: Number(e.target.value) || 0,
+                        }))
+                      }
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1.5px solid #b9cac1',
+                        fontFamily: 'inherit',
+                        fontWeight: 700,
+                        fontSize: 14,
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div
+                className="admin-card"
+                style={{ background: '#fffdf4', alignSelf: 'start', display: 'grid', gap: 8 }}
+              >
+                <h2 style={{ fontSize: 17, marginBottom: 4 }}>
+                  Simulasi Real-Time Order Rp30.000 (3 km)
+                </h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <span>Total Pembeli</span>
+                  <strong className="softy-price">{rp(previewSim.grandTotalRp)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <span>Ongkir Dihitung</span>
+                  <strong className="softy-price">{rp(previewSim.deliveryFeeRp)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <span>Hak Bersih PuroMitra</span>
+                  <strong className="softy-price">{rp(previewSim.merchantNetEarningRp)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+                  <span>Hak Bersih PuroDriver</span>
+                  <strong className="softy-price">{rp(previewSim.driverNetEarningRp)}</strong>
+                </div>
                 <div
-                  key={z.code}
                   style={{
-                    border: '2px solid var(--puro-ink)',
-                    borderRadius: 18,
-                    padding: 16,
-                    background: z.isActive ? 'var(--puro-surface-green)' : '#fff',
                     display: 'flex',
-                    alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 12,
+                    fontSize: 15,
+                    borderTop: '1px solid #e2dcc4',
+                    paddingTop: 8,
                   }}
                 >
-                  <div>
-                    <strong>{z.name}</strong>
-                    <div style={{ fontSize: 12, color: 'var(--puro-muted)', fontWeight: 700 }}>
-                      Wave {z.wave} · {z.isActive ? 'AKTIF' : 'BELUM AKTIF'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className={`softy-btn ${z.isActive ? 'softy-btn-primary' : ''}`}
-                    style={{
-                      padding: '6px 14px',
-                      fontSize: 13,
-                      background: z.isActive ? undefined : '#eee',
-                    }}
-                    onClick={() =>
-                      setZones((prev) =>
-                        prev.map((x) =>
-                          x.code === z.code ? { ...x, isActive: !x.isActive } : x,
-                        ),
-                      )
-                    }
-                  >
-                    {z.isActive ? 'ON' : 'OFF'}
-                  </button>
+                  <strong>Pendapatan Bersih Puro</strong>
+                  <strong className="softy-price">{rp(previewSim.platformNetRevenueRp)}</strong>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* TAB: CONFIG DINAMIS */}
-        {tab === 'config' && (
-          <div className="grid-2">
-            <div className="softy-card" style={{ padding: 24, display: 'grid', gap: 14 }}>
-              <h2 style={{ fontSize: 22 }}>Pengaturan Tarif &amp; Komisi (Live)</h2>
-              {[
-                { label: 'Komisi UMKM (bps: 500 = 5%)', key: 'merchantCommissionBps' as const },
-                { label: 'Potongan Ongkir Driver (bps: 1000 = 10%)', key: 'driverCommissionBps' as const },
-                { label: 'Biaya Layanan Delivery (Rp)', key: 'buyerFeeDeliveryRp' as const },
-                { label: 'Biaya Layanan Self-Pickup (Rp)', key: 'buyerFeeSelfPickupRp' as const },
-                { label: 'Ongkir Dasar 2 km Pertama (Rp)', key: 'baseDeliveryFeeRp' as const },
-                { label: 'Tarif Tambahan per km (Rp)', key: 'perKmDeliveryFeeRp' as const },
-                { label: 'Batas Maksimal COD (Rp)', key: 'maxCodAmountRp' as const },
-              ].map((field) => (
-                <label key={field.key} style={{ display: 'grid', gap: 4, fontSize: 14, fontWeight: 800 }}>
-                  {field.label}
-                  <input
-                    type="number"
-                    value={config[field.key]}
-                    onChange={(e) =>
-                      setConfig((prev) => ({
-                        ...prev,
-                        [field.key]: Number(e.target.value) || 0,
-                      }))
-                    }
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      border: '2px solid var(--puro-ink)',
-                      fontFamily: 'inherit',
-                      fontWeight: 700,
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-
-            <div className="softy-card" style={{ padding: 24, background: 'var(--puro-surface-yellow)' }}>
-              <h2 style={{ fontSize: 22, marginBottom: 12 }}>Simulasi Real-Time Order Rp30.000 (3 km)</h2>
-              <div style={{ display: 'grid', gap: 10, fontSize: 16 }}>
-                <div>Total Dibayar Pembeli: <strong className="softy-price">{rp(previewSim.grandTotalRp)}</strong></div>
-                <div>Ongkir Dihitung OSRM/Tarif: <strong className="softy-price">{rp(previewSim.deliveryFeeRp)}</strong></div>
-                <div>Hak Bersih PuroMitra: <strong className="softy-price">{rp(previewSim.merchantNetEarningRp)}</strong></div>
-                <div>Hak Bersih PuroDriver: <strong className="softy-price">{rp(previewSim.driverNetEarningRp)}</strong></div>
-                <div>Pendapatan Bersih Puro: <strong className="softy-price">{rp(previewSim.platformNetRevenueRp)}</strong></div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* TAB: HELPDESK CS */}
-        {tab === 'cs' && (
-          <div className="softy-card" style={{ padding: 24, display: 'grid', gap: 14 }}>
-            <h2 style={{ fontSize: 22 }}>Inbox Tiket &amp; Live Chat Customer Service</h2>
-            {tickets.map((t) => (
-              <div
-                key={t.code}
-                style={{
-                  border: '2px solid var(--puro-ink)',
-                  borderRadius: 18,
-                  padding: 18,
-                  background: t.status === 'RESOLVED' ? 'var(--puro-surface-green)' : '#fff',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <span
+          {/* TAB: HELPDESK CS */}
+          {tab === 'cs' && (
+            <div className="admin-card" style={{ display: 'grid', gap: 12 }}>
+              <h2 style={{ fontSize: 17 }}>Inbox Tiket &amp; Live Chat Customer Service</h2>
+              {tickets.map((t) => (
+                <div
+                  key={t.code}
+                  style={{
+                    border: '1.5px solid #cfdcd5',
+                    borderRadius: 10,
+                    padding: 14,
+                    background: t.status === 'RESOLVED' ? 'var(--puro-surface-green)' : '#ffffff',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
                       style={{
-                        background:
-                          t.priority === 'URGENT' ? 'var(--puro-danger)' : 'var(--puro-secondary)',
-                        color: '#fff',
-                        padding: '2px 10px',
-                        borderRadius: 999,
-                        fontSize: 11,
-                        fontWeight: 800,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginBottom: 4,
+                        fontSize: 13,
                       }}
                     >
-                      {t.priority}
-                    </span>
-                    <strong>{t.code}</strong> · {t.role} · Order <code>{t.orderCode}</code>
+                      <span
+                        className="admin-badge"
+                        style={{
+                          background:
+                            t.priority === 'URGENT' ? 'var(--puro-danger)' : 'var(--puro-secondary)',
+                          color: '#fff',
+                        }}
+                      >
+                        {t.priority}
+                      </span>
+                      <strong>{t.code}</strong> · {t.role} · <code>{t.orderCode}</code>
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>{t.subject}</div>
                   </div>
-                  <div style={{ fontWeight: 700 }}>{t.subject}</div>
+                  {t.status === 'RESOLVED' ? (
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 13,
+                        color: 'var(--puro-primary-deep)',
+                      }}
+                    >
+                      ✓ Terselesaikan
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-primary"
+                      onClick={() =>
+                        setTickets((prev) =>
+                          prev.map((x) => (x.code === t.code ? { ...x, status: 'RESOLVED' } : x)),
+                        )
+                      }
+                    >
+                      Tandai Selesai
+                    </button>
+                  )}
                 </div>
-                {t.status === 'RESOLVED' ? (
-                  <span style={{ fontWeight: 800, color: 'var(--puro-primary-deep)' }}>
-                    ✓ Terselesaikan
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="softy-btn softy-btn-primary"
-                    style={{ padding: '8px 16px', fontSize: 14 }}
-                    onClick={() =>
-                      setTickets((prev) =>
-                        prev.map((x) => (x.code === t.code ? { ...x, status: 'RESOLVED' } : x)),
-                      )
-                    }
-                  >
-                    Tandai Selesai (Resolve)
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );

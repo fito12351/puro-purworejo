@@ -30,7 +30,7 @@ export function LandingFaq() {
   const [openIndex, setOpenIndex] = useState<number>(0);
 
   return (
-    <div>
+    <div style={{ minWidth: 0 }}>
       {FAQ_ITEMS.map((item, idx) => {
         const isOpen = openIndex === idx;
         return (
@@ -44,11 +44,11 @@ export function LandingFaq() {
               <span>{item.q}</span>
               <span
                 style={{
-                  width: 36,
-                  height: 36,
+                  width: 30,
+                  height: 30,
                   flexShrink: 0,
-                  borderRadius: '50%',
-                  border: '2px solid var(--puro-ink)',
+                  borderRadius: 8,
+                  border: '1.5px solid var(--puro-ink)',
                   background: isOpen ? 'var(--puro-ink)' : 'var(--puro-accent)',
                   color: isOpen ? '#fff' : 'var(--puro-ink)',
                   display: 'inline-flex',
@@ -56,11 +56,11 @@ export function LandingFaq() {
                   justifyContent: 'center',
                 }}
               >
-                {isOpen ? <Minus size={18} /> : <Plus size={18} />}
+                {isOpen ? <Minus size={16} /> : <Plus size={16} />}
               </span>
             </button>
             {isOpen && (
-              <p style={{ margin: '12px 0 0', color: 'var(--puro-muted)', fontSize: 16 }}>
+              <p style={{ margin: '10px 0 0', color: 'var(--puro-muted)', fontSize: 15 }}>
                 {item.a}
               </p>
             )}
