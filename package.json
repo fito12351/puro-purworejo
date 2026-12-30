@@ -14,6 +14,8 @@
     "test": "turbo run test"
   },
   "devDependencies": {
+    "@react-native/js-polyfills": "0.79.6",
+    "react-native": "0.79.6",
     "turbo": "^2.5.0",
     "typescript": "^5.8.0"
   }
