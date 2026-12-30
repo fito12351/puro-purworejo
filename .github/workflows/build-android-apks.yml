@@ -1,0 +1,112 @@
+name: Build 3 Android APKs (Parallel Fast)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Gradle build variant (release uses embedded debug keystore if no release keystore secret is set)'
+        required: false
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/buyer-app/**'
+      - 'apps/merchant-app/**'
+      - 'apps/driver-app/**'
+      - 'packages/shared/**'
+      - 'packages/ui-softy/**'
+      - '.github/workflows/build-android-apks.yml'
+
+concurrency:
+  group: android-apks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build ${{ matrix.label }} APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app_dir: apps/buyer-app
+            artifact_name: puro-buyer-apk
+            apk_filename: puro-pembeli.apk
+            label: Puro (Pembeli)
+          - app_dir: apps/merchant-app
+            artifact_name: puro-mitra-apk
+            apk_filename: puromitra-umkm.apk
+            label: PuroMitra (UMKM)
+          - app_dir: apps/driver-app
+            artifact_name: puro-driver-apk
+            apk_filename: purodriver-kurir.apk
+            label: PuroDriver (Kurir)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Monorepo Dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Expo Prebuild Android (${{ matrix.label }})
+        working-directory: ${{ matrix.app_dir }}
+        run: npx expo prebuild --platform android --non-interactive --no-install
+
+      - name: Configure Release Signing Fallback (Sandbox APK)
+        working-directory: ${{ matrix.app_dir }}/android/app
+        run: |
+          if ! grep -q "signingConfig signingConfigs.debug" build.gradle; then
+            echo "Using Expo default Gradle signing config"
+          fi
+          # Ensure release APK installs cleanly on any Android phone when no Play Store keystore secret is provided
+          sed -i 's/signingConfig signingConfigs.release/signingConfig signingConfigs.debug/g' build.gradle || true
+
+      - name: Build Android APK with Gradle
+        working-directory: ${{ matrix.app_dir }}/android
+        env:
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+        run: |
+          chmod +x ./gradlew
+          if [ "${{ inputs.build_type }}" = "debug" ]; then
+            ./gradlew assembleDebug --no-daemon --max-workers=4
+          else
+            ./gradlew assembleRelease --no-daemon --max-workers=4
+          fi
+
+      - name: Collect APK Output
+        working-directory: ${{ matrix.app_dir }}
+        run: |
+          mkdir -p out-apk
+          APK_PATH=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          echo "Found APK: $APK_PATH"
+          cp "$APK_PATH" "out-apk/${{ matrix.apk_filename }}"
+          ls -lh "out-apk/${{ matrix.apk_filename }}"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.app_dir }}/out-apk/${{ matrix.apk_filename }}
+          retention-days: 30

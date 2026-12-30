@@ -503,24 +503,296 @@ a {
 }
 
 .admin-content {
-  max-width: 1060px;
+  max-width: 1180px;
   margin: 0 auto;
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .admin-card {
   background: #ffffff;
-  border: 1.5px solid #cfdcd5;
-  border-radius: 12px;
-  padding: 18px 20px;
-  box-shadow: 0 1px 3px rgba(23, 38, 32, 0.05);
+  border: 1px solid #e2e8e4;
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.05);
+}
+
+.admin-card-title {
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 800;
+  color: #101828;
 }
 
 .admin-kpi-grid {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-charts-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.admin-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.admin-chart-eyebrow {
+  margin: 0 0 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #168a52;
+}
+
+.admin-seg {
+  display: inline-flex;
+  background: #f1f5f3;
+  padding: 3px;
+  border-radius: 9px;
+  gap: 3px;
+}
+
+.admin-seg-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 11px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475467;
+  cursor: pointer;
+}
+
+.admin-seg-btn.active {
+  background: #ffffff;
+  color: #101828;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.1);
+}
+
+.admin-chart-summary {
+  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: #f6f9f7;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.admin-chart-lbl {
+  display: block;
+  font-size: 11px;
+  color: #667085;
+  font-weight: 600;
+}
+
+.admin-chart-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #101828;
+}
+
+.admin-legend-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475467;
+  margin-top: 8px;
+}
+
+.admin-legend-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-legend-row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.admin-peak-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding-top: 8px;
+}
+
+.admin-peak-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.admin-peak-num {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475467;
+}
+
+.admin-peak-track {
+  width: 100%;
+  max-width: 34px;
+  height: 82px;
+  background: #f1f5f3;
+  border-radius: 7px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.admin-peak-fill {
+  width: 100%;
+  border-radius: 7px 7px 0 0;
+}
+
+.admin-peak-hour {
+  font-size: 11px;
+  font-weight: 700;
+  color: #667085;
+}
+
+.admin-map-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-filter-chip {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #d0d5dd;
+  background: #ffffff;
+  color: #344054;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-filter-chip.active {
+  background: #168a52;
+  border-color: #168a52;
+  color: #ffffff;
+}
+
+.admin-filter-chip.danger.active {
+  background: #e11d48;
+  border-color: #e11d48;
+  color: #ffffff;
+}
+
+.admin-map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.admin-svg-map-frame {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #d7e5dd;
+  background: #eff5f0;
+}
+
+.admin-issue-box {
+  background: #fff5f6;
+  border: 1px solid #fecdd3;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.admin-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-telemetry-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: #f7f9f8;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
+
+.admin-telemetry-item small {
+  display: block;
+  font-size: 10.5px;
+  color: #667085;
+}
+
+.admin-telemetry-item strong {
+  font-size: 12px;
+  color: #101828;
+}
+
+.admin-issue-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #fecdd3;
+  background: #fff9fa;
+  cursor: pointer;
+}
+
+.admin-issue-row.selected {
+  border-color: #e11d48;
+  background: #fff1f2;
+}
+
+.admin-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #e8f6ee;
+  color: #0f663c;
+  border: 1px solid #bbf7d0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.admin-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 24, 40, 0.55);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.admin-modal-box {
+  width: 100%;
+  max-width: 520px;
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 20px 50px rgba(16, 24, 40, 0.25);
 }
 
 .admin-zone-grid {
@@ -563,6 +835,24 @@ a {
 .admin-btn-secondary {
   background: var(--puro-secondary);
   color: #ffffff;
+}
+
+.admin-btn-green {
+  background: #168a52;
+  border-color: #168a52;
+  color: #ffffff;
+}
+
+.admin-btn-yellow {
+  background: #f5b82e;
+  border-color: #f5b82e;
+  color: #101828;
+}
+
+.admin-btn-ghost {
+  background: #ffffff;
+  border-color: #d0d5dd;
+  color: #344054;
 }
 
 .admin-badge {
@@ -613,8 +903,18 @@ table.softy-table td {
   .grid-3,
   .grid-2,
   .faq-grid,
-  .admin-kpi-grid {
+  .admin-kpi-grid,
+  .admin-charts-main-grid,
+  .admin-map-layout {
     grid-template-columns: 1fr;
+  }
+
+  .admin-chart-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-peak-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .nav-links,

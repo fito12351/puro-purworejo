@@ -11,12 +11,17 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@expo/vector-icons": "^14.1.0",
     "@puro/shared": "*",
     "@puro/ui-softy": "*",
     "@react-native/js-polyfills": "0.79.6",
     "expo": "~53.0.27",
+    "expo-linear-gradient": "~14.1.5",
+    "expo-status-bar": "~2.2.3",
     "react": "19.0.0",
-    "react-native": "0.79.6"
+    "react-native": "0.79.6",
+    "react-native-safe-area-context": "5.4.0",
+    "react-native-svg": "15.11.2"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

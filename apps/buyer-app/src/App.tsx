@@ -1,404 +1,476 @@
 import React, { useState } from 'react';
 import {
+  Modal,
   Pressable,
-  SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import type { FulfillmentType, PaymentMethod } from '@puro/shared';
 import {
-  calculateOrderBreakdown,
-  canUseCod,
-  type FulfillmentType,
-  type PaymentMethod,
-  type ServiceType,
-} from '@puro/shared';
-import { softyPuroTokens } from '@puro/ui-softy';
+  MERCHANTS,
+  MENU_ITEMS,
+  SAVED_ADDRESSES,
+  type MerchantStore,
+  type MenuItem,
+  type SavedAddress,
+} from './data/sandboxData';
+import { HomeScreen } from './screens/HomeScreen';
+import { MerchantDetailScreen } from './screens/MerchantDetailScreen';
+import { CheckoutScreen, TrackingScreen } from './screens/CheckoutAndTrackingScreens';
+import { PuroKirimScreen, ProfileScreen, SupportScreen } from './screens/SecondaryScreens';
+import { formatRp, theme } from './theme';
 
-const C = softyPuroTokens.colors;
+type Route =
+  | 'HOME'
+  | 'MERCHANT'
+  | 'CHECKOUT'
+  | 'TRACKING'
+  | 'PURO_KIRIM'
+  | 'SUPPORT'
+  | 'PROFILE';
 
-type BuyerScreen = 'HOME' | 'CHECKOUT' | 'TRACKING' | 'SUPPORT' | 'PROFILE';
+const DEFAULT_MERCHANT = MERCHANTS[0]!;
+const DEFAULT_ADDRESS = SAVED_ADDRESSES[0]!;
+const DEFAULT_ITEM_0 = MENU_ITEMS[0]!;
+const DEFAULT_ITEM_1 = MENU_ITEMS[1]!;
 
-const DEMO_MERCHANTS = [
-  {
-    id: 'm-1',
-    name: 'Warung Bu Siti — Dawet Ireng & Nasi Goreng',
-    service: 'PURO_FOOD' as ServiceType,
-    area: 'Alun-Alun Purworejo · 1,4 km',
-    rating: '4,9',
-    selfPickup: true,
-    samplePriceRp: 30_000,
-  },
-  {
-    id: 'm-2',
-    name: 'Toko Oleh-Oleh Clorot & Geblek Mbak Sari',
-    service: 'PURO_MART' as ServiceType,
-    area: 'Bayan, Purworejo · 3,1 km',
-    rating: '4,8',
-    selfPickup: true,
-    samplePriceRp: 24_000,
-  },
-];
+function BuyerAppShell() {
+  const insets = useSafeAreaInsets();
+  const [route, setRoute] = useState<Route>('HOME');
+  const [selectedMerchant, setSelectedMerchant] = useState<MerchantStore>(DEFAULT_MERCHANT);
+  const [selectedAddress, setSelectedAddress] = useState<SavedAddress>(DEFAULT_ADDRESS);
+  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [unreadNotif, setUnreadNotif] = useState(2);
+  const [waVerified, setWaVerified] = useState(false);
+  const [cart, setCart] = useState<Record<string, number>>({
+    'item-1': 1,
+    'item-2': 1,
+  });
 
-function rp(n: number): string {
-  return `Rp${n.toLocaleString('id-ID')}`;
+  const [activeOrder, setActiveOrder] = useState<{
+    code: string;
+    fulfillment: FulfillmentType;
+    paymentMethod: PaymentMethod;
+    totalRp: number;
+    merchantName: string;
+    items: Array<{ item: MenuItem; qty: number }>;
+  }>({
+    code: 'PURO-0048',
+    fulfillment: 'DELIVERY',
+    paymentMethod: 'MIDTRANS_QRIS',
+    totalRp: 34000,
+    merchantName: DEFAULT_MERCHANT.name,
+    items: [
+      { item: DEFAULT_ITEM_0, qty: 1 },
+      { item: DEFAULT_ITEM_1, qty: 1 },
+    ],
+  });
+
+  const addItem = (item: MenuItem) => {
+    setCart((prev) => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+  };
+
+  const removeItem = (itemId: string) => {
+    setCart((prev) => {
+      const next = (prev[itemId] ?? 0) - 1;
+      if (next <= 0) {
+        const copy = { ...prev };
+        delete copy[itemId];
+        return copy;
+      }
+      return { ...prev, [itemId]: next };
+    });
+  };
+
+  const totalCartItems = Object.values(cart).reduce((a, b) => a + b, 0);
+  const totalCartRp = MENU_ITEMS.reduce(
+    (sum, i) => sum + (cart[i.id] ?? 0) * i.priceRp,
+    0,
+  );
+
+  const showBottomTabs =
+    route === 'HOME' || route === 'TRACKING' || route === 'SUPPORT' || route === 'PROFILE';
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style={route === 'HOME' || route === 'PROFILE' ? 'light' : 'dark'} />
+
+      {route === 'HOME' && (
+        <HomeScreen
+          selectedAddress={selectedAddress}
+          onOpenAddressModal={() => setAddressModalOpen(true)}
+          onOpenNotifications={() => {
+            setUnreadNotif(0);
+            setNotifModalOpen(true);
+          }}
+          unreadNotifications={unreadNotif}
+          cart={cart}
+          onAddItem={addItem}
+          onRemoveItem={removeItem}
+          onSelectMerchant={(m) => {
+            setSelectedMerchant(m);
+            setRoute('MERCHANT');
+          }}
+          onOpenPuroKirim={() => setRoute('PURO_KIRIM')}
+          onOpenCart={() => setRoute('CHECKOUT')}
+        />
+      )}
+
+      {route === 'MERCHANT' && (
+        <MerchantDetailScreen
+          merchant={selectedMerchant}
+          cart={cart}
+          onAddItem={addItem}
+          onRemoveItem={removeItem}
+          onBack={() => setRoute('HOME')}
+          onOpenCheckout={() => setRoute('CHECKOUT')}
+        />
+      )}
+
+      {route === 'CHECKOUT' && (
+        <CheckoutScreen
+          cart={cart}
+          selectedAddress={selectedAddress}
+          waVerified={waVerified}
+          onVerifyWa={() => setWaVerified(true)}
+          onAddItem={addItem}
+          onRemoveItem={removeItem}
+          onOpenAddressModal={() => setAddressModalOpen(true)}
+          onBack={() => setRoute('HOME')}
+          onPlaceOrder={(payload) => {
+            setActiveOrder({
+              code: `PURO-${Math.floor(1000 + Math.random() * 9000)}`,
+              ...payload,
+            });
+            setCart({});
+            setRoute('TRACKING');
+          }}
+        />
+      )}
+
+      {route === 'TRACKING' && (
+        <TrackingScreen
+          order={activeOrder}
+          onOpenSupport={() => setRoute('SUPPORT')}
+          onGoHome={() => setRoute('HOME')}
+        />
+      )}
+
+      {route === 'PURO_KIRIM' && (
+        <PuroKirimScreen
+          onBack={() => setRoute('HOME')}
+          onCreateParcelOrder={(summary) => {
+            setActiveOrder({
+              code: `KIRIM-${Math.floor(1000 + Math.random() * 9000)}`,
+              fulfillment: 'DELIVERY',
+              paymentMethod: 'MIDTRANS_QRIS',
+              totalRp: summary.totalRp,
+              merchantName: `PuroKirim (${summary.pkgType})`,
+              items: [
+                {
+                  item: {
+                    ...DEFAULT_ITEM_0,
+                    id: 'parcel-1',
+                    name: `Paket ${summary.pkgType}`,
+                    unitLabel: summary.dropoff,
+                    priceRp: summary.totalRp,
+                  },
+                  qty: 1,
+                },
+              ],
+            });
+            setRoute('TRACKING');
+          }}
+        />
+      )}
+
+      {route === 'SUPPORT' && <SupportScreen />}
+
+      {route === 'PROFILE' && (
+        <ProfileScreen
+          selectedAddress={selectedAddress}
+          waVerified={waVerified}
+          onToggleWa={() => setWaVerified((v) => !v)}
+          onOpenAddressModal={() => setAddressModalOpen(true)}
+        />
+      )}
+
+      {/* Floating Sticky Cart Bar on Home (Modeled directly on Reference 3) */}
+      {route === 'HOME' && totalCartItems > 0 && (
+        <Pressable
+          style={[styles.floatingCart, { bottom: Math.max(insets.bottom, 10) + 68 }]}
+          onPress={() => setRoute('CHECKOUT')}
+        >
+          <View style={styles.floatingCartLeft}>
+            <View style={styles.floatingCartIcon}>
+              <Ionicons name="bag-handle" size={18} color={theme.colors.primaryDark} />
+            </View>
+            <View>
+              <Text style={styles.floatingCartTitle}>
+                {totalCartItems} item · {formatRp(totalCartRp)}
+              </Text>
+              <Text style={styles.floatingCartSub}>Harga warung asli Purworejo</Text>
+            </View>
+          </View>
+          <View style={styles.floatingCartCta}>
+            <Text style={styles.floatingCartCtaText}>Keranjang</Text>
+            <Ionicons name="chevron-forward" size={15} color="#FFFFFF" />
+          </View>
+        </Pressable>
+      )}
+
+      {/* Clean Modern Bottom Navigation Bar (Modeled on Reference 2) */}
+      {showBottomTabs && (
+        <View
+          style={[
+            styles.tabBar,
+            { paddingBottom: Math.max(insets.bottom, 10) },
+          ]}
+        >
+          {(
+            [
+              { key: 'HOME' as Route, label: 'Beranda', icon: 'home' as const, iconOff: 'home-outline' as const },
+              { key: 'TRACKING' as Route, label: 'Pesanan', icon: 'bicycle' as const, iconOff: 'bicycle-outline' as const },
+              { key: 'CHECKOUT' as Route, label: 'Keranjang', icon: 'bag-handle' as const, iconOff: 'bag-handle-outline' as const, center: true },
+              { key: 'SUPPORT' as Route, label: 'Bantuan', icon: 'chatbubbles' as const, iconOff: 'chatbubbles-outline' as const },
+              { key: 'PROFILE' as Route, label: 'Profil', icon: 'person' as const, iconOff: 'person-outline' as const },
+            ]
+          ).map((t) => {
+            const active = route === t.key;
+            if (t.center) {
+              return (
+                <Pressable
+                  key={t.key}
+                  style={styles.centerFabWrap}
+                  onPress={() => setRoute('CHECKOUT')}
+                >
+                  <View style={styles.centerFab}>
+                    <Ionicons name="bag-handle" size={21} color="#FFFFFF" />
+                    {totalCartItems > 0 && (
+                      <View style={styles.fabBadge}>
+                        <Text style={styles.fabBadgeText}>{totalCartItems}</Text>
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            }
+            return (
+              <Pressable
+                key={t.key}
+                style={styles.tabItem}
+                onPress={() => setRoute(t.key)}
+              >
+                <Ionicons
+                  name={active ? t.icon : t.iconOff}
+                  size={21}
+                  color={active ? theme.colors.primary : theme.colors.textMuted}
+                />
+                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+                  {t.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+
+      {/* Address Picker Modal */}
+      <Modal visible={addressModalOpen} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Pilih Alamat Pengantaran</Text>
+              <Pressable onPress={() => setAddressModalOpen(false)}>
+                <Ionicons name="close" size={22} color={theme.colors.ink} />
+              </Pressable>
+            </View>
+            {SAVED_ADDRESSES.map((addr) => {
+              const active = addr.id === selectedAddress.id;
+              return (
+                <Pressable
+                  key={addr.id}
+                  style={[styles.addrOption, active && styles.addrOptionActive]}
+                  onPress={() => {
+                    setSelectedAddress(addr);
+                    setAddressModalOpen(false);
+                  }}
+                >
+                  <Ionicons
+                    name="location"
+                    size={18}
+                    color={active ? theme.colors.primary : theme.colors.textMuted}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.addrLabel}>
+                      {addr.label} · {addr.district}
+                    </Text>
+                    <Text style={styles.addrText}>{addr.address}</Text>
+                  </View>
+                  {active && (
+                    <Ionicons name="checkmark-circle" size={19} color={theme.colors.primary} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Notifications Modal */}
+      <Modal visible={notifModalOpen} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Notifikasi Puro</Text>
+              <Pressable onPress={() => setNotifModalOpen(false)}>
+                <Ionicons name="close" size={22} color={theme.colors.ink} />
+              </Pressable>
+            </View>
+            <View style={styles.notifCard}>
+              <Text style={styles.addrLabel}>Voucher PUROHEMAT aktif!</Text>
+              <Text style={styles.addrText}>
+                Hemat ongkir Rp4.000 untuk pesanan di Purworejo Kota, Banyuurip, Bayan, dan Kutoarjo.
+              </Text>
+            </View>
+            <View style={styles.notifCard}>
+              <Text style={styles.addrLabel}>Pesanan #PURO-0048 sedang diantar</Text>
+              <Text style={styles.addrText}>
+                Driver Budi Santoso sedang menuju Jl. Ahmad Yani No. 14.
+              </Text>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
 }
 
 export default function BuyerApp() {
-  const [screen, setScreen] = useState<BuyerScreen>('HOME');
-  const [serviceType, setServiceType] = useState<ServiceType>('PURO_FOOD');
-  const [fulfillment, setFulfillment] = useState<FulfillmentType>('DELIVERY');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MIDTRANS_QRIS');
-  const [waVerified, setWaVerified] = useState(false);
-
-  const breakdown = calculateOrderBreakdown({
-    serviceType,
-    fulfillmentType: serviceType === 'PURO_KIRIM' ? 'DELIVERY' : fulfillment,
-    itemsSubtotalRp: serviceType === 'PURO_KIRIM' ? 0 : 30_000,
-    distanceMeters: 3000,
-    deliveryFeeOverrideRp: serviceType === 'PURO_KIRIM' ? undefined : 8_000,
-  });
-
-  const codCheck = canUseCod({
-    fulfillmentType: serviceType === 'PURO_KIRIM' ? 'DELIVERY' : fulfillment,
-    grandTotalRp: breakdown.grandTotalRp,
-    phoneVerified: waVerified,
-    codBlocked: false,
-  });
-
   return (
-    <SafeAreaView style={styles.safe}>
-      {/* Header Puro Hijau Purworejo */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.brand}>puro</Text>
-          <Text style={styles.zoneText}>Wave 1 Aktif · Purworejo Kota – Kutoarjo</Text>
-        </View>
-        <View style={styles.badgePill}>
-          <Text style={styles.badgeText}>Komisi UMKM 5%</Text>
-        </View>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content}>
-        {screen === 'HOME' && (
-          <View style={styles.stack}>
-            {/* 3 Layanan Utama */}
-            <Text style={styles.sectionTitle}>Layanan Purworejo</Text>
-            <View style={styles.row3}>
-              {[
-                { type: 'PURO_FOOD' as ServiceType, label: 'PuroFood', bg: C.surfaceYellow },
-                { type: 'PURO_MART' as ServiceType, label: 'PuroMart', bg: C.surfacePurple },
-                { type: 'PURO_KIRIM' as ServiceType, label: 'PuroKirim', bg: C.surfaceGreen },
-              ].map((svc) => (
-                <Pressable
-                  key={svc.type}
-                  onPress={() => {
-                    setServiceType(svc.type);
-                    if (svc.type === 'PURO_KIRIM') setFulfillment('DELIVERY');
-                    setScreen('CHECKOUT');
-                  }}
-                  style={[styles.softyCard, styles.serviceTile, { backgroundColor: svc.bg }]}
-                >
-                  <Text style={styles.serviceLabel}>{svc.label}</Text>
-                  <Text style={styles.serviceSub}>
-                    {svc.type === 'PURO_KIRIM' ? 'Kirim Paket' : 'Antar / Ambil'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Daftar UMKM Terdekat */}
-            <Text style={styles.sectionTitle}>UMKM Pilihan Purworejo</Text>
-            {DEMO_MERCHANTS.map((m) => (
-              <Pressable
-                key={m.id}
-                onPress={() => {
-                  setServiceType(m.service);
-                  setScreen('CHECKOUT');
-                }}
-                style={styles.softyCard}
-              >
-                <Text style={styles.cardTitle}>{m.name}</Text>
-                <Text style={styles.muted}>{m.area} · ★ {m.rating}</Text>
-                <View style={styles.tagRow}>
-                  <Text style={styles.tagGreen}>Bisa Self-Pickup</Text>
-                  <Text style={styles.tagPurple}>Harga Warung Asli</Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        )}
-
-        {screen === 'CHECKOUT' && (
-          <View style={styles.stack}>
-            <Text style={styles.sectionTitle}>Checkout · {serviceType.replace('_', ' ')}</Text>
-
-            {serviceType !== 'PURO_KIRIM' && (
-              <View style={styles.row2}>
-                {(['DELIVERY', 'SELF_PICKUP'] as const).map((mode) => (
-                  <Pressable
-                    key={mode}
-                    onPress={() => setFulfillment(mode)}
-                    style={[
-                      styles.softyBtn,
-                      {
-                        flex: 1,
-                        backgroundColor: fulfillment === mode ? C.accent : C.bgPage,
-                      },
-                    ]}
-                  >
-                    <Text style={styles.btnText}>
-                      {mode === 'DELIVERY' ? 'Antar Driver' : 'Ambil Sendiri'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-
-            {/* Rincian Biaya Transparan (Tanpa Surcharge QRIS!) */}
-            <View style={styles.softyCard}>
-              <Text style={styles.cardTitle}>Rincian Pembayaran</Text>
-              <View style={styles.kvRow}>
-                <Text>Subtotal Produk</Text>
-                <Text style={styles.price}>{rp(breakdown.itemsSubtotalRp)}</Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text>Ongkir Driver</Text>
-                <Text style={styles.price}>{rp(breakdown.deliveryFeeRp)}</Text>
-              </View>
-              <View style={styles.kvRow}>
-                <Text>Biaya Layanan Aplikasi</Text>
-                <Text style={styles.price}>{rp(breakdown.buyerPlatformFeeRp)}</Text>
-              </View>
-              <View style={[styles.kvRow, styles.totalDivider]}>
-                <Text style={styles.cardTitle}>Total Bayar</Text>
-                <Text style={[styles.price, { fontSize: 18 }]}>{rp(breakdown.grandTotalRp)}</Text>
-              </View>
-            </View>
-
-            {/* Metode Bayar: QRIS Default + COD Guard */}
-            <View style={styles.softyCard}>
-              <Text style={styles.cardTitle}>Metode Pembayaran</Text>
-              <Pressable
-                onPress={() => setPaymentMethod('MIDTRANS_QRIS')}
-                style={[
-                  styles.payOption,
-                  paymentMethod === 'MIDTRANS_QRIS' && styles.payOptionActive,
-                ]}
-              >
-                <Text style={styles.btnText}>QRIS Midtrans (Direkomendasikan)</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  if (codCheck.allowed) setPaymentMethod('COD');
-                }}
-                style={[
-                  styles.payOption,
-                  paymentMethod === 'COD' && styles.payOptionActive,
-                  !codCheck.allowed && { opacity: 0.55 },
-                ]}
-              >
-                <Text style={styles.btnText}>Tunai / COD (Maks Rp50.000)</Text>
-                {!codCheck.allowed && <Text style={styles.muted}>{codCheck.reason}</Text>}
-              </Pressable>
-
-              {!waVerified && (
-                <Pressable
-                  onPress={() => setWaVerified(true)}
-                  style={[styles.softyBtn, { backgroundColor: C.surfaceGreen, marginTop: 8 }]}
-                >
-                  <Text style={styles.btnText}>Verifikasi WhatsApp Rp0 (Aktifkan COD)</Text>
-                </Pressable>
-              )}
-            </View>
-
-            <Pressable
-              onPress={() => setScreen('TRACKING')}
-              style={[styles.softyBtn, { backgroundColor: C.accent }]}
-            >
-              <Text style={styles.btnText}>Konfirmasi &amp; Bayar {rp(breakdown.grandTotalRp)}</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {screen === 'TRACKING' && (
-          <View style={styles.stack}>
-            <View style={[styles.softyCard, { backgroundColor: C.surfaceYellow }]}>
-              <Text style={styles.cardTitle}>
-                {fulfillment === 'SELF_PICKUP'
-                  ? 'Pesanan Siap Diambil! PIN: 4829'
-                  : 'Driver Menuju Alamatmu (Live Map)'}
-              </Text>
-              <Text style={styles.muted}>
-                {fulfillment === 'SELF_PICKUP'
-                  ? 'Tunjukkan PIN 4-digit ini ke kasir warung saat mengambil pesanan.'
-                  : 'Budi Santoso · Honda Beat AA 4512 CL · Estimasi 6 menit'}
-              </Text>
-            </View>
-            <Pressable
-              onPress={() => setScreen('SUPPORT')}
-              style={[styles.softyBtn, { backgroundColor: C.bgPage }]}
-            >
-              <Text style={styles.btnText}>Laporkan Masalah Order Ini (CS Puro)</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {screen === 'SUPPORT' && (
-          <View style={styles.stack}>
-            <View style={[styles.softyCard, { backgroundColor: C.surfacePurple }]}>
-              <Text style={styles.cardTitle}>Pusat Bantuan &amp; Customer Service</Text>
-              <Text style={styles.muted}>
-                Jam layanan 08.00 – 21.00 WIB. Laporkan kendala pesanan, makanan tumpah, atau
-                selisih pembayaran langsung via Live Chat CS atau WhatsApp Resmi Puro.
-              </Text>
-            </View>
-          </View>
-        )}
-
-        {screen === 'PROFILE' && (
-          <View style={styles.stack}>
-            <View style={styles.softyCard}>
-              <Text style={styles.cardTitle}>Akun Pembeli Puro</Text>
-              <Text style={styles.muted}>
-                Login Google Sign-In aktif · Status WA:{' '}
-                {waVerified ? 'Terverifikasi (COD Aktif)' : 'Belum Verifikasi'}
-              </Text>
-            </View>
-            <View style={[styles.softyCard, { backgroundColor: '#FDECEC' }]}>
-              <Text style={[styles.cardTitle, { color: C.danger }]}>Hapus Akun Permanen</Text>
-              <Text style={styles.muted}>
-                Kepatuhan Google Play Store: ajukan penghapusan akun &amp; data pribadi Anda kapan
-                saja melalui menu ini atau puro.id/delete-account.
-              </Text>
-            </View>
-          </View>
-        )}
-      </ScrollView>
-
-      {/* Bottom Tab Navigation */}
-      <View style={styles.tabBar}>
-        {(
-          [
-            ['HOME', 'Beranda'],
-            ['TRACKING', 'Pesanan'],
-            ['SUPPORT', 'CS'],
-            ['PROFILE', 'Profil'],
-          ] as const
-        ).map(([key, label]) => (
-          <Pressable
-            key={key}
-            onPress={() => setScreen(key)}
-            style={[styles.tabBtn, screen === key && styles.tabBtnActive]}
-          >
-            <Text style={[styles.tabLabel, screen === key && { color: '#fff' }]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </SafeAreaView>
+    <SafeAreaProvider>
+      <BuyerAppShell />
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F6FBF8' },
-  header: {
-    backgroundColor: C.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 2,
-    borderBottomColor: C.ink,
+  root: { flex: 1, backgroundColor: theme.colors.bg },
+  floatingCart: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    backgroundColor: theme.colors.primary,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...theme.shadow.lg,
+  },
+  floatingCartLeft: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  floatingCartIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  floatingCartTitle: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  floatingCartSub: { color: '#D1FADF', fontSize: 11 },
+  floatingCartCta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  floatingCartCtaText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  tabBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.borderLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingHorizontal: 6,
+    ...theme.shadow.md,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  tabLabel: { fontSize: 10.5, fontWeight: '600', color: theme.colors.textMuted },
+  tabLabelActive: { color: theme.colors.primary, fontWeight: '800' },
+  centerFabWrap: { flex: 1, alignItems: 'center', marginTop: -22 },
+  centerFab: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    position: 'relative',
+    ...theme.shadow.lg,
+  },
+  fabBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    backgroundColor: theme.colors.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  fabBadgeText: { fontSize: 10, fontWeight: '900', color: theme.colors.ink },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(16,24,40,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  modalHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  brand: { fontSize: 28, fontWeight: '800', color: '#fff' },
-  zoneText: { fontSize: 12, fontWeight: '700', color: '#DDF6EA' },
-  badgePill: {
-    backgroundColor: C.accent,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: C.ink,
-  },
-  badgeText: { fontSize: 12, fontWeight: '800', color: C.ink },
-  content: { padding: 16, paddingBottom: 32 },
-  stack: { gap: 14 },
-  sectionTitle: { fontSize: 20, fontWeight: '800', color: C.ink },
-  row3: { flexDirection: 'row', gap: 10 },
-  row2: { flexDirection: 'row', gap: 10 },
-  softyCard: {
-    backgroundColor: C.bgPage,
-    borderWidth: 2,
-    borderColor: C.ink,
-    borderRadius: 22,
-    padding: 16,
-    gap: 6,
-  },
-  serviceTile: { flex: 1, alignItems: 'center', paddingVertical: 18 },
-  serviceLabel: { fontSize: 16, fontWeight: '800', color: C.ink },
-  serviceSub: { fontSize: 11, fontWeight: '700', color: C.textMuted },
-  cardTitle: { fontSize: 16, fontWeight: '800', color: C.ink },
-  muted: { fontSize: 13, color: C.textMuted },
-  tagRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  tagGreen: {
-    backgroundColor: C.surfaceGreen,
-    color: C.primaryDeep,
-    fontSize: 11,
-    fontWeight: '800',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  tagPurple: {
-    backgroundColor: C.surfacePurple,
-    color: C.secondary,
-    fontSize: 11,
-    fontWeight: '800',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  softyBtn: {
-    borderWidth: 2,
-    borderColor: C.ink,
-    borderRadius: 999,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-  },
-  btnText: { fontSize: 15, fontWeight: '800', color: C.ink },
-  kvRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
-  totalDivider: { borderTopWidth: 1, borderTopColor: C.divider, marginTop: 6, paddingTop: 8 },
-  price: { fontWeight: '800', color: C.ink },
-  payOption: {
-    borderWidth: 2,
-    borderColor: C.divider,
-    borderRadius: 14,
-    padding: 12,
-    marginTop: 6,
-  },
-  payOptionActive: { borderColor: C.ink, backgroundColor: C.surfaceYellow },
-  tabBar: {
+  modalTitle: { fontSize: 17, fontWeight: '800', color: theme.colors.ink },
+  addrOption: {
     flexDirection: 'row',
-    gap: 8,
-    padding: 10,
-    backgroundColor: '#fff',
-    borderTopWidth: 2,
-    borderTopColor: C.ink,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 999,
     alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
-  tabBtnActive: {
-    backgroundColor: C.primary,
-    borderWidth: 2,
-    borderColor: C.ink,
+  addrOptionActive: {
+    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryLight,
   },
-  tabLabel: { fontSize: 13, fontWeight: '800', color: C.ink },
+  addrLabel: { fontSize: 13.5, fontWeight: '800', color: theme.colors.ink },
+  addrText: { fontSize: 12, color: theme.colors.textMuted, marginTop: 2 },
+  notifCard: {
+    backgroundColor: theme.colors.bg,
+    borderRadius: 12,
+    padding: 12,
+  },
 });
