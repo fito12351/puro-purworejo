@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "id.puro.app",
+      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#1F8A5B"

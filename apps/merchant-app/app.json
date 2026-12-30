@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "id.puro.mitra",
+      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#6D3BB3"
