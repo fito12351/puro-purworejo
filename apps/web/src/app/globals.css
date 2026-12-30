@@ -801,6 +801,18 @@ a {
   gap: 12px;
 }
 
+.admin-helpdesk-grid {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 290px;
+  gap: 14px;
+}
+
+@media (max-width: 1080px) {
+  .admin-helpdesk-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .admin-btn {
   display: inline-flex;
   align-items: center;

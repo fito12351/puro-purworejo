@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  Dimensions,
   Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -13,447 +15,346 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   MERCHANTS,
-  MENU_ITEMS,
+  PROMO_SLIDES,
   type MerchantStore,
-  type MenuItem,
+  type PromoSlide,
   type SavedAddress,
 } from '../data/sandboxData';
-import { formatRp, theme } from '../theme';
+import { theme } from '../theme';
 
 interface Props {
   selectedAddress: SavedAddress;
+  unreadNotifications: number;
+  cartCount: number;
   onOpenAddressModal: () => void;
   onOpenNotifications: () => void;
-  unreadNotifications: number;
-  cart: Record<string, number>;
-  onAddItem: (item: MenuItem) => void;
-  onRemoveItem: (itemId: string) => void;
+  onOpenSearch: (initialCategory?: string) => void;
   onSelectMerchant: (merchant: MerchantStore) => void;
   onOpenPuroKirim: () => void;
-  onOpenCart: () => void;
 }
 
-const CATEGORY_TABS = [
-  { id: 'ALL', label: 'Semua', icon: 'apps-outline' as const },
-  { id: 'Kuliner', label: 'Kuliner', icon: 'restaurant-outline' as const },
-  { id: 'Minuman', label: 'Minuman', icon: 'cafe-outline' as const },
-  { id: 'Oleh-Oleh', label: 'Oleh-Oleh', icon: 'gift-outline' as const },
-  { id: 'Sembako', label: 'Sembako', icon: 'basket-outline' as const },
-];
+const SCREEN_WIDTH = Dimensions.get('window').width;
+const SLIDE_WIDTH = Math.min(SCREEN_WIDTH, 430) - 32;
+
+const CATEGORY_CHIPS = ['Semua', 'Kuliner', 'Minuman', 'Oleh-Oleh', 'Sembako'] as const;
 
 export function HomeScreen({
   selectedAddress,
+  unreadNotifications,
+  cartCount,
   onOpenAddressModal,
   onOpenNotifications,
-  unreadNotifications,
-  cart,
-  onAddItem,
-  onRemoveItem,
+  onOpenSearch,
   onSelectMerchant,
   onOpenPuroKirim,
-  onOpenCart,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [query, setQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState('ALL');
-
-  const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return MENU_ITEMS.filter((item) => {
-      const catOk = activeCategory === 'ALL' || item.category === activeCategory;
-      const qOk =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q);
-      return catOk && qOk;
-    });
-  }, [activeCategory, query]);
+  const carouselRef = useRef<ScrollView>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [activeCategory, setActiveCategory] = useState<string>('Semua');
 
   const filteredMerchants = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return MERCHANTS.filter((m) => {
-      const catOk = activeCategory === 'ALL' || m.category === activeCategory;
-      const qOk =
-        !q ||
-        m.name.toLowerCase().includes(q) ||
-        m.tagline.toLowerCase().includes(q) ||
-        m.district.toLowerCase().includes(q);
-      return catOk && qOk;
-    });
-  }, [activeCategory, query]);
+    if (activeCategory === 'Semua') return MERCHANTS;
+    if (activeCategory === 'Minuman') {
+      return MERCHANTS.filter(
+        (m) => m.category === 'Minuman' || m.tagline.toLowerCase().includes('dawet'),
+      );
+    }
+    return MERCHANTS.filter((m) => m.category === activeCategory);
+  }, [activeCategory]);
 
-  const totalCartItems = Object.values(cart).reduce((acc, n) => acc + n, 0);
+  const handlePromoAction = (slide: PromoSlide) => {
+    if (slide.action === 'PURO_KIRIM') {
+      onOpenPuroKirim();
+      return;
+    }
+    const target = slide.action === 'MERCHANT_1' ? MERCHANTS[1] : MERCHANTS[0];
+    if (target) onSelectMerchant(target);
+  };
+
+  const handleCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const idx = Math.round(e.nativeEvent.contentOffset.x / (SLIDE_WIDTH + 12));
+    if (idx >= 0 && idx < PROMO_SLIDES.length) {
+      setActiveSlide(idx);
+    }
+  };
 
   return (
     <ScrollView
       style={styles.root}
-      contentContainerStyle={{ paddingBottom: totalCartItems > 0 ? 156 : 96 }}
+      contentContainerStyle={{ paddingBottom: cartCount > 0 ? 156 : 104 }}
       showsVerticalScrollIndicator={false}
     >
-      {/* Curved Emerald Header (Inspired by Reference 2 & 3) */}
+      {/* Curved Emerald Gradient Top Header — Stitch Beranda.html */}
       <LinearGradient
-        colors={['#0F6D40', '#168A52', '#1FA062']}
+        colors={[theme.colors.primaryDeep, theme.colors.primary, theme.colors.primaryMid]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[styles.heroHeader, { paddingTop: Math.max(insets.top, 14) + 8 }]}
+        style={[styles.heroHeader, { paddingTop: Math.max(insets.top, 14) + 10 }]}
       >
-        {/* Top Row: Delivery ETA + Address + Notification */}
         <View style={styles.topRow}>
-          <Pressable style={styles.locationBtn} onPress={onOpenAddressModal}>
-            <View style={styles.etaBadgeRow}>
-              <Text style={styles.etaSuper}>ANTAR CEPAT · PURWOREJO</Text>
-              <Ionicons name="flash" size={12} color={theme.colors.gold} />
-            </View>
-            <View style={styles.addressLine}>
-              <Ionicons name="location" size={15} color="#FFFFFF" />
+          <View style={styles.brandCol}>
+            <Text style={styles.wordmark}>puro</Text>
+            <Pressable style={styles.addressBtn} onPress={onOpenAddressModal}>
+              <Ionicons name="location" size={15} color={theme.colors.accent} />
               <Text style={styles.addressText} numberOfLines={1}>
                 {selectedAddress.label} · {selectedAddress.district}
               </Text>
-              <Ionicons name="chevron-down" size={15} color="#D1FADF" />
-            </View>
-          </Pressable>
-
-          <View style={styles.topRightActions}>
-            <View style={styles.saldoChip}>
-              <Ionicons name="wallet-outline" size={14} color={theme.colors.primaryDark} />
-              <Text style={styles.saldoChipText}>Rp75rb</Text>
-            </View>
-            <Pressable style={styles.bellBtn} onPress={onOpenNotifications}>
-              <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
-              {unreadNotifications > 0 && <View style={styles.bellDot} />}
+              <Ionicons name="chevron-down" size={15} color="#FFFFFF" />
             </Pressable>
           </View>
+
+          <Pressable
+            style={styles.bellBtn}
+            onPress={onOpenNotifications}
+            accessibilityLabel="Notifikasi"
+          >
+            <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
+            {unreadNotifications > 0 && <View style={styles.bellDot} />}
+          </Pressable>
         </View>
 
-        {/* Greeting Headline */}
-        <Text style={styles.heroHeadline}>Mau pesan apa hari ini, Fit?</Text>
+        <Text style={styles.heroHeadline}>Mau pesan apa hari ini?</Text>
 
-        {/* Integrated Search Bar */}
-        <View style={styles.searchBar}>
+        {/* Integrated White Pill Search Bar */}
+        <Pressable style={styles.searchBar} onPress={() => onOpenSearch()}>
           <Ionicons name="search" size={19} color={theme.colors.textMuted} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder='Cari "dawet ireng", "sate", "clorot"...'
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.searchInput}
-          />
-          {query.length > 0 ? (
-            <Pressable onPress={() => setQuery('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={theme.colors.textMuted} />
-            </Pressable>
-          ) : (
-            <Pressable style={styles.filterBtn} onPress={() => setActiveCategory('ALL')}>
-              <Ionicons name="options-outline" size={17} color="#FFFFFF" />
-            </Pressable>
-          )}
-        </View>
+          <Text style={styles.searchPlaceholder} numberOfLines={1}>
+            Cari &quot;dawet ireng&quot;, &quot;sate&quot;, &quot;clorot&quot;...
+          </Text>
+          <View style={styles.filterIconPill}>
+            <Ionicons name="options-outline" size={17} color={theme.colors.primaryDark} />
+          </View>
+        </Pressable>
       </LinearGradient>
 
       <View style={styles.body}>
-        {/* Promo Hero Banner (Modeled on Reference 1 & 3) */}
-        <LinearGradient
-          colors={['#123D29', '#168A52']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.6 }}
-          style={styles.promoCard}
-        >
-          <View style={styles.promoLeft}>
-            <View style={styles.promoTag}>
-              <Text style={styles.promoTagText}>KOMISI UMKM CUMA 5%</Text>
-            </View>
-            <Text style={styles.promoTitle}>Harga Warung Asli{'\n'}Purworejo!</Text>
-            <Text style={styles.promoSub}>
-              Antar cepat atau Self-Pickup bebas ongkir. Pakai kode PUROHEMAT.
-            </Text>
-            <Pressable
-              style={styles.promoCta}
-              onPress={() => {
-                if (MERCHANTS[0]) onSelectMerchant(MERCHANTS[0]);
-              }}
-            >
-              <Text style={styles.promoCtaText}>Pesan Sekarang</Text>
-              <Ionicons name="arrow-forward" size={14} color={theme.colors.ink} />
-            </Pressable>
-          </View>
-          <Image
-            source={{
-              uri: 'https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=400&q=80',
-            }}
-            style={styles.promoImage}
-          />
-        </LinearGradient>
-
-        {/* Bento 3 Layanan Utama Puro (Modeled on Reference 2 Bento Cards) */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Layanan Puro</Text>
-          <Text style={styles.sectionMeta}>Wave 1 Aktif</Text>
-        </View>
-
-        <View style={styles.bentoRow}>
-          {/* Big Left Bento: PuroFood */}
-          <Pressable
-            style={[styles.bentoLarge, { backgroundColor: '#E9F7EF' }]}
-            onPress={() => setActiveCategory('Kuliner')}
+        {/* Promo Hero Slideshow — 3 Slides + Dots */}
+        <View style={styles.promoSection}>
+          <ScrollView
+            ref={carouselRef}
+            horizontal
+            pagingEnabled={false}
+            snapToInterval={SLIDE_WIDTH + 12}
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.carouselContent}
+            onMomentumScrollEnd={handleCarouselScroll}
           >
-            <View style={styles.bentoIconCircle}>
-              <Ionicons name="fast-food" size={22} color={theme.colors.primary} />
-            </View>
-            <Text style={styles.bentoTitle}>PuroFood</Text>
-            <Text style={styles.bentoSub}>Kuliner &amp; jajanan{'\n'}120+ warung</Text>
-            <View style={styles.bentoMiniTag}>
-              <Text style={styles.bentoMiniTagText}>Antar / Ambil</Text>
-            </View>
-          </Pressable>
+            {PROMO_SLIDES.map((slide) => (
+              <LinearGradient
+                key={slide.id}
+                colors={[slide.gradient[0], slide.gradient[1]]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0.4 }}
+                style={[styles.promoSlide, { width: SLIDE_WIDTH }]}
+              >
+                <View style={styles.promoLeft}>
+                  <Text style={styles.promoTitle}>{slide.title}</Text>
+                  <Text style={styles.promoSub}>{slide.subtitle}</Text>
+                  <Pressable
+                    style={styles.promoCta}
+                    onPress={() => handlePromoAction(slide)}
+                  >
+                    <Text style={styles.promoCtaText}>{slide.ctaLabel} →</Text>
+                  </Pressable>
+                </View>
+                <Image source={{ uri: slide.imageUrl }} style={styles.promoImage} />
+              </LinearGradient>
+            ))}
+          </ScrollView>
 
-          {/* Right Stack: PuroMart + PuroKirim */}
-          <View style={styles.bentoRightCol}>
-            <Pressable
-              style={[styles.bentoSmall, { backgroundColor: '#F3ECFC' }]}
-              onPress={() => setActiveCategory('Sembako')}
-            >
-              <View style={[styles.bentoSmallIcon, { backgroundColor: '#FFFFFF' }]}>
-                <Ionicons name="basket" size={19} color={theme.colors.purple} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.bentoTitleSm}>PuroMart</Text>
-                <Text style={styles.bentoSubSm}>Pasar &amp; oleh-oleh</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={theme.colors.purple} />
-            </Pressable>
-
-            <Pressable
-              style={[styles.bentoSmall, { backgroundColor: '#FEF7E0' }]}
-              onPress={onOpenPuroKirim}
-            >
-              <View style={[styles.bentoSmallIcon, { backgroundColor: '#FFFFFF' }]}>
-                <MaterialCommunityIcons
-                  name="cube-send"
-                  size={20}
-                  color={theme.colors.amber}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.bentoTitleSm}>PuroKirim</Text>
-                <Text style={styles.bentoSubSm}>Kurir instan lokal</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={theme.colors.amber} />
-            </Pressable>
+          <View style={styles.dotsRow}>
+            {PROMO_SLIDES.map((slide, i) => (
+              <Pressable
+                key={slide.id}
+                onPress={() => {
+                  setActiveSlide(i);
+                  carouselRef.current?.scrollTo({ x: i * (SLIDE_WIDTH + 12), animated: true });
+                }}
+                style={[
+                  styles.dot,
+                  activeSlide === i ? styles.dotActive : styles.dotInactive,
+                ]}
+              />
+            ))}
           </View>
         </View>
 
-        {/* Horizontal Category Filter Chips */}
+        {/* Layanan Puro Asymmetric Bento Grid */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Layanan Puro</Text>
+          </View>
+
+          <View style={styles.bentoGrid}>
+            <Pressable
+              style={styles.bentoLarge}
+              onPress={() => onOpenSearch('Kuliner')}
+            >
+              <View style={styles.bentoLargeTop}>
+                <View style={styles.bentoIconLg}>
+                  <Ionicons name="restaurant" size={21} color={theme.colors.primaryDark} />
+                </View>
+                <View style={styles.bentoPill}>
+                  <Text style={styles.bentoPillText}>Antar / Ambil</Text>
+                </View>
+              </View>
+              <View style={styles.bentoLargeBottom}>
+                <Text style={styles.bentoTitleLg}>PuroFood</Text>
+                <Text style={styles.bentoSub}>Kuliner &amp; jajanan · 120+ warung</Text>
+              </View>
+            </Pressable>
+
+            <View style={styles.bentoRightCol}>
+              <Pressable
+                style={[styles.bentoSmall, { backgroundColor: theme.colors.secondarySoft }]}
+                onPress={() => onOpenSearch('Sembako')}
+              >
+                <View style={styles.bentoIconSm}>
+                  <Ionicons name="storefront" size={18} color={theme.colors.secondary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bentoTitleSm}>PuroMart</Text>
+                  <Text style={styles.bentoSubSm}>Pasar &amp; oleh-oleh</Text>
+                </View>
+              </Pressable>
+
+              <Pressable
+                style={[styles.bentoSmall, { backgroundColor: theme.colors.accentSoft }]}
+                onPress={onOpenPuroKirim}
+              >
+                <View style={styles.bentoIconSm}>
+                  <MaterialCommunityIcons
+                    name="truck-fast"
+                    size={19}
+                    color={theme.colors.accentAmber}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bentoTitleSm}>PuroKirim</Text>
+                  <Text style={styles.bentoSubSm}>Kurir instan lokal</Text>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+
+        {/* Horizontal Category Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catScroll}
+          contentContainerStyle={styles.chipsScroll}
         >
-          {CATEGORY_TABS.map((cat) => {
-            const active = activeCategory === cat.id;
+          {CATEGORY_CHIPS.map((cat) => {
+            const active = activeCategory === cat;
             return (
               <Pressable
-                key={cat.id}
-                onPress={() => setActiveCategory(cat.id)}
+                key={cat}
+                onPress={() => setActiveCategory(cat)}
                 style={[styles.catChip, active && styles.catChipActive]}
               >
-                <Ionicons
-                  name={cat.icon}
-                  size={15}
-                  color={active ? '#FFFFFF' : theme.colors.textSecondary}
-                />
                 <Text style={[styles.catChipText, active && styles.catChipTextActive]}>
-                  {cat.label}
+                  {cat}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
 
-        {/* Best Sellers 2-Column Grid (Modeled directly on Reference 3) */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Terlaris di Purworejo</Text>
-          <Pressable onPress={() => setActiveCategory('ALL')}>
-            <Text style={styles.seeAll}>Lihat semua</Text>
-          </Pressable>
-        </View>
+        {/* UMKM Pilihan Terdekat */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>UMKM Pilihan Terdekat</Text>
+            <Pressable onPress={() => onOpenSearch()}>
+              <Text style={styles.seeAllText}>Lihat semua</Text>
+            </Pressable>
+          </View>
 
-        <View style={styles.productGrid}>
-          {filteredItems.slice(0, 6).map((item) => {
-            const qty = cart[item.id] ?? 0;
-            const discountPct =
-              item.originalPriceRp && item.originalPriceRp > item.priceRp
-                ? Math.round(
-                    ((item.originalPriceRp - item.priceRp) / item.originalPriceRp) * 100,
-                  )
-                : 0;
-            const merchant = MERCHANTS.find((m) => m.id === item.merchantId);
-
-            return (
+          <View style={styles.merchantList}>
+            {filteredMerchants.map((merchant) => (
               <Pressable
-                key={item.id}
-                style={styles.productCard}
-                onPress={() => merchant && onSelectMerchant(merchant)}
+                key={merchant.id}
+                style={styles.merchantCard}
+                onPress={() => onSelectMerchant(merchant)}
               >
-                <View style={[styles.productImgWrap, { backgroundColor: item.tintBg }]}>
-                  <Image source={{ uri: item.imageUrl }} style={styles.productImg} />
-                  {discountPct > 0 && (
-                    <View style={styles.discountBadge}>
-                      <Text style={styles.discountBadgeText}>{discountPct}% OFF</Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={styles.productInfo}>
-                  <View style={styles.etaInline}>
-                    <Ionicons name="time-outline" size={11} color={theme.colors.primary} />
-                    <Text style={styles.etaInlineText}>
-                      {item.etaMins} mnt · {item.unitLabel}
+                <View style={styles.merchantCoverWrap}>
+                  <Image source={{ uri: merchant.coverUrl }} style={styles.merchantCover} />
+                  <View style={styles.avatarRing}>
+                    <Image source={{ uri: merchant.avatarUrl }} style={styles.merchantAvatar} />
+                  </View>
+                  <View style={styles.ratingFloat}>
+                    <Ionicons name="star" size={12} color={theme.colors.accent} />
+                    <Text style={styles.ratingFloatText}>
+                      {merchant.rating.toFixed(1)} ({merchant.reviewCount})
                     </Text>
                   </View>
-                  <Text style={styles.productName} numberOfLines={2}>
-                    {item.name}
+                </View>
+
+                <View style={styles.merchantBody}>
+                  <Text style={styles.merchantName}>{merchant.name}</Text>
+                  <Text style={styles.merchantMeta} numberOfLines={1}>
+                    {merchant.tagline.split('&')[0]?.trim()} · {merchant.distanceKm} km ·{' '}
+                    {merchant.etaMins} mnt
                   </Text>
 
-                  <View style={styles.priceActionRow}>
-                    <View>
-                      <Text style={styles.productPrice}>{formatRp(item.priceRp)}</Text>
-                      {item.originalPriceRp && (
-                        <Text style={styles.originalPrice}>
-                          {formatRp(item.originalPriceRp)}
-                        </Text>
-                      )}
+                  <View style={styles.badgeRow}>
+                    <View style={styles.badgeGreen}>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={12}
+                        color={theme.colors.primaryDark}
+                      />
+                      <Text style={styles.badgeGreenText}>Harga Warung Asli</Text>
                     </View>
-
-                    {qty === 0 ? (
-                      <Pressable
-                        style={styles.addBtn}
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          onAddItem(item);
-                        }}
-                      >
-                        <Text style={styles.addBtnText}>TAMBAH</Text>
-                      </Pressable>
-                    ) : (
-                      <View style={styles.stepper}>
-                        <Pressable
-                          style={styles.stepBtn}
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            onRemoveItem(item.id);
-                          }}
-                        >
-                          <Ionicons name="remove" size={14} color="#FFFFFF" />
-                        </Pressable>
-                        <Text style={styles.stepQty}>{qty}</Text>
-                        <Pressable
-                          style={styles.stepBtn}
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            onAddItem(item);
-                          }}
-                        >
-                          <Ionicons name="add" size={14} color="#FFFFFF" />
-                        </Pressable>
+                    {merchant.selfPickup && (
+                      <View style={styles.badgePurple}>
+                        <Ionicons name="storefront" size={12} color={theme.colors.secondary} />
+                        <Text style={styles.badgePurpleText}>Bisa Self-Pickup</Text>
                       </View>
                     )}
                   </View>
                 </View>
               </Pressable>
-            );
-          })}
+            ))}
+          </View>
         </View>
-
-        {/* UMKM Pilihan Terdekat */}
-        <View style={[styles.sectionHeader, { marginTop: 8 }]}>
-          <Text style={styles.sectionTitle}>UMKM Terdekat</Text>
-          <Text style={styles.sectionMeta}>{filteredMerchants.length} mitra buka</Text>
-        </View>
-
-        <View style={styles.merchantList}>
-          {filteredMerchants.map((m) => (
-            <Pressable
-              key={m.id}
-              style={styles.merchantCard}
-              onPress={() => onSelectMerchant(m)}
-            >
-              <View style={[styles.merchantThumbWrap, { backgroundColor: m.tintBg }]}>
-                <Image source={{ uri: m.coverUrl }} style={styles.merchantThumb} />
-                {m.promoLabel && (
-                  <View style={styles.merchantPromoPill}>
-                    <Text style={styles.merchantPromoText}>{m.promoLabel}</Text>
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.merchantMeta}>
-                <View style={styles.merchantTitleRow}>
-                  <Text style={styles.merchantName} numberOfLines={1}>
-                    {m.name}
-                  </Text>
-                  <View style={styles.ratingBadge}>
-                    <Ionicons name="star" size={12} color="#F59E0B" />
-                    <Text style={styles.ratingText}>{m.rating.toFixed(1)}</Text>
-                  </View>
-                </View>
-                <Text style={styles.merchantTagline} numberOfLines={1}>
-                  {m.tagline}
-                </Text>
-                <View style={styles.merchantFooterRow}>
-                  <View style={styles.metaChip}>
-                    <Ionicons name="location-outline" size={12} color={theme.colors.textMuted} />
-                    <Text style={styles.metaChipText}>
-                      {m.distanceKm} km · {m.etaMins} mnt
-                    </Text>
-                  </View>
-                  {m.selfPickup && (
-                    <View style={styles.pickupTag}>
-                      <Ionicons name="walk-outline" size={12} color={theme.colors.primaryDark} />
-                      <Text style={styles.pickupTagText}>Self-Pickup</Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            </Pressable>
-          ))}
-        </View>
-
-        {totalCartItems > 0 && (
-          <Pressable style={styles.inlineHint} onPress={onOpenCart}>
-            <Ionicons name="checkmark-circle" size={16} color={theme.colors.primary} />
-            <Text style={styles.inlineHintText}>
-              {totalCartItems} item siap di keranjang — ketuk bar hijau di bawah untuk checkout.
-            </Text>
-          </Pressable>
-        )}
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.colors.bg },
+  root: {
+    flex: 1,
+    backgroundColor: theme.colors.bg,
+  },
   heroHeader: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingBottom: 22,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
+    borderBottomLeftRadius: theme.radius.hero,
+    borderBottomRightRadius: theme.radius.hero,
+    ...theme.shadow.md,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
+    marginBottom: 12,
   },
-  locationBtn: { flex: 1 },
-  etaBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  etaSuper: {
-    color: '#D1FADF',
-    fontSize: 10,
+  brandCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  wordmark: {
+    fontSize: 24,
     fontWeight: '800',
-    letterSpacing: 0.7,
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
+    lineHeight: 28,
   },
-  addressLine: {
+  addressBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -461,81 +362,73 @@ const styles = StyleSheet.create({
   },
   addressText: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13.5,
+    fontWeight: '600',
     flexShrink: 1,
-  },
-  topRightActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  saldoChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  saldoChipText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: theme.colors.primaryDark,
   },
   bellBtn: {
     width: 38,
     height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 19,
+    backgroundColor: theme.colors.primaryHero,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
   },
   bellDot: {
     position: 'absolute',
-    top: 8,
-    right: 9,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: theme.colors.gold,
+    top: 7,
+    right: 8,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: theme.colors.danger,
     borderWidth: 1.5,
-    borderColor: '#168A52',
+    borderColor: theme.colors.primaryHero,
   },
   heroHeadline: {
-    color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
-    marginTop: 14,
-    marginBottom: 12,
+    color: '#FFFFFF',
     letterSpacing: -0.3,
+    marginBottom: 12,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingLeft: 14,
-    paddingRight: 6,
-    height: 48,
+    borderRadius: theme.radius.full,
+    paddingLeft: 16,
+    paddingRight: 5,
+    paddingVertical: 5,
     gap: 8,
-    ...theme.shadow.sm,
+    ...theme.shadow.md,
   },
-  searchInput: {
+  searchPlaceholder: {
     flex: 1,
-    fontSize: 14,
-    color: theme.colors.ink,
-    fontWeight: '500',
+    fontSize: 13,
+    color: theme.colors.textMuted,
   },
-  filterBtn: {
+  filterIconPill: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    backgroundColor: theme.colors.primary,
+    borderRadius: 18,
+    backgroundColor: theme.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  body: { paddingHorizontal: 16, paddingTop: 16, gap: 14 },
-  promoCard: {
-    borderRadius: 20,
+  body: {
+    paddingTop: 16,
+    gap: 20,
+  },
+  promoSection: {
+    gap: 8,
+  },
+  carouselContent: {
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  promoSlide: {
+    borderRadius: theme.radius.xl,
     padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -543,53 +436,62 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...theme.shadow.md,
   },
-  promoLeft: { flex: 1, gap: 6 },
-  promoTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(245,184,46,0.22)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  promoTagText: {
-    color: theme.colors.gold,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.4,
+  promoLeft: {
+    flex: 1,
+    gap: 6,
+    alignItems: 'flex-start',
   },
   promoTitle: {
-    color: '#FFFFFF',
     fontSize: 18,
     fontWeight: '800',
+    color: '#FFFFFF',
     lineHeight: 22,
   },
   promoSub: {
-    color: '#D1FADF',
-    fontSize: 11.5,
-    lineHeight: 16,
+    fontSize: 12,
+    color: '#E8F6EE',
+    lineHeight: 17,
   },
   promoCta: {
-    alignSelf: 'flex-start',
     marginTop: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: theme.colors.gold,
-    paddingHorizontal: 12,
+    backgroundColor: theme.colors.accent,
+    paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: theme.radius.full,
   },
   promoCtaText: {
-    color: theme.colors.ink,
     fontSize: 12,
     fontWeight: '800',
+    color: theme.colors.ink,
   },
   promoImage: {
-    width: 96,
-    height: 96,
-    borderRadius: 16,
-    borderWidth: 2,
+    width: 92,
+    height: 108,
+    borderRadius: 14,
+    borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.28)',
+  },
+  dotsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dot: {
+    height: 6,
+    borderRadius: 3,
+  },
+  dotActive: {
+    width: 20,
+    backgroundColor: theme.colors.primaryDark,
+  },
+  dotInactive: {
+    width: 6,
+    backgroundColor: theme.colors.border,
+  },
+  section: {
+    paddingHorizontal: 16,
+    gap: 12,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -597,33 +499,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sectionTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     color: theme.colors.ink,
     letterSpacing: -0.2,
   },
-  sectionMeta: {
-    fontSize: 12,
+  seeAllText: {
+    fontSize: 13,
     fontWeight: '700',
-    color: theme.colors.primary,
+    color: theme.colors.primaryDark,
   },
-  seeAll: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: theme.colors.primary,
-  },
-  bentoRow: {
+  bentoGrid: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
   },
   bentoLarge: {
     flex: 1,
-    borderRadius: 18,
-    padding: 14,
+    backgroundColor: theme.colors.primaryBento,
+    borderWidth: 1,
+    borderColor: theme.colors.primarySoft,
+    borderRadius: theme.radius.xl,
+    padding: 13,
     justifyContent: 'space-between',
-    minHeight: 132,
+    minHeight: 148,
   },
-  bentoIconCircle: {
+  bentoLargeTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  bentoIconLg: {
     width: 40,
     height: 40,
     borderRadius: 12,
@@ -632,48 +538,49 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...theme.shadow.sm,
   },
-  bentoTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: theme.colors.ink,
-    marginTop: 8,
-  },
-  bentoSub: {
-    fontSize: 11.5,
-    color: theme.colors.textSecondary,
-    lineHeight: 15,
-    marginTop: 2,
-  },
-  bentoMiniTag: {
-    alignSelf: 'flex-start',
-    marginTop: 8,
+  bentoPill: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: theme.radius.full,
   },
-  bentoMiniTagText: {
+  bentoPillText: {
     fontSize: 10.5,
     fontWeight: '700',
     color: theme.colors.primaryDark,
   },
+  bentoLargeBottom: {
+    gap: 3,
+  },
+  bentoTitleLg: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  bentoSub: {
+    fontSize: 12,
+    color: theme.colors.text,
+    lineHeight: 16,
+  },
   bentoRightCol: {
-    flex: 1.15,
-    gap: 10,
+    flex: 1,
+    gap: 12,
   },
   bentoSmall: {
     flex: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radius.xl,
+    padding: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  bentoSmallIcon: {
+  bentoIconSm: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     ...theme.shadow.sm,
@@ -684,241 +591,136 @@ const styles = StyleSheet.create({
     color: theme.colors.ink,
   },
   bentoSubSm: {
-    fontSize: 11,
-    color: theme.colors.textSecondary,
-    marginTop: 1,
+    fontSize: 11.5,
+    color: theme.colors.text,
+    lineHeight: 15,
   },
-  catScroll: {
+  chipsScroll: {
+    paddingHorizontal: 16,
     gap: 8,
-    paddingVertical: 2,
   },
   catChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: theme.radius.full,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
   catChipActive: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryDark,
+    borderColor: theme.colors.primaryDark,
   },
   catChipText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: theme.colors.textSecondary,
+    color: theme.colors.text,
   },
   catChipTextActive: {
     color: '#FFFFFF',
   },
-  productGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 10,
+  merchantList: {
+    gap: 14,
   },
-  productCard: {
-    width: '48.3%',
+  merchantCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    overflow: 'hidden',
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
-    borderColor: theme.colors.borderLight,
-    ...theme.shadow.sm,
+    borderColor: theme.colors.border,
+    overflow: 'hidden',
+    ...theme.shadow.md,
   },
-  productImgWrap: {
+  merchantCoverWrap: {
+    height: 132,
     width: '100%',
-    height: 114,
     position: 'relative',
   },
-  productImg: {
+  merchantCover: {
     width: '100%',
     height: '100%',
   },
-  discountBadge: {
+  avatarRing: {
     position: 'absolute',
-    top: 8,
-    left: 8,
-    backgroundColor: theme.colors.gold,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  discountBadgeText: {
-    color: theme.colors.ink,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  productInfo: {
-    padding: 10,
-    gap: 4,
-  },
-  etaInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  etaInlineText: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: theme.colors.textMuted,
-  },
-  productName: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: theme.colors.ink,
-    lineHeight: 18,
-    minHeight: 36,
-  },
-  priceActionRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  productPrice: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: theme.colors.ink,
-  },
-  originalPrice: {
-    fontSize: 10.5,
-    color: theme.colors.textMuted,
-    textDecorationLine: 'line-through',
-  },
-  addBtn: {
-    borderWidth: 1.5,
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  addBtnText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: theme.colors.primaryDark,
-  },
-  stepper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.primary,
-    borderRadius: 8,
-    paddingHorizontal: 4,
-    paddingVertical: 3,
-    gap: 6,
-  },
-  stepBtn: {
-    width: 20,
-    height: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepQty: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  merchantList: { gap: 10 },
-  merchantCard: {
-    flexDirection: 'row',
+    bottom: 8,
+    left: 12,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    overflow: 'hidden',
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 10,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: theme.colors.borderLight,
     ...theme.shadow.sm,
   },
-  merchantThumbWrap: {
-    width: 84,
-    height: 84,
-    borderRadius: 12,
-    overflow: 'hidden',
-    position: 'relative',
+  merchantAvatar: {
+    width: '100%',
+    height: '100%',
   },
-  merchantThumb: { width: '100%', height: '100%' },
-  merchantPromoPill: {
+  ratingFloat: {
     position: 'absolute',
-    bottom: 4,
-    left: 4,
-    right: 4,
-    backgroundColor: 'rgba(16,24,40,0.78)',
-    paddingVertical: 2,
-    paddingHorizontal: 4,
-    borderRadius: 5,
-    alignItems: 'center',
-  },
-  merchantPromoText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  merchantMeta: { flex: 1, justifyContent: 'space-between' },
-  merchantTitleRow: {
+    top: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
+    ...theme.shadow.sm,
+  },
+  ratingFloatText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: theme.colors.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  merchantBody: {
+    padding: 13,
+    gap: 6,
   },
   merchantName: {
-    flex: 1,
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: '800',
     color: theme.colors.ink,
   },
-  ratingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#FEF7E0',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  ratingText: { fontSize: 11.5, fontWeight: '800', color: theme.colors.ink },
-  merchantTagline: {
-    fontSize: 12,
+  merchantMeta: {
+    fontSize: 12.5,
     color: theme.colors.textMuted,
+    fontVariant: ['tabular-nums'],
   },
-  merchantFooterRow: {
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  badgeGreen: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
+    gap: 4,
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
   },
-  metaChip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  metaChipText: { fontSize: 11.5, fontWeight: '600', color: theme.colors.textSecondary },
-  pickupTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  pickupTagText: {
-    fontSize: 10.5,
+  badgeGreenText: {
+    fontSize: 11,
     fontWeight: '700',
     color: theme.colors.primaryDark,
   },
-  inlineHint: {
+  badgePurple: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: theme.colors.primaryLight,
-    padding: 12,
-    borderRadius: 12,
+    gap: 4,
+    backgroundColor: theme.colors.secondarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
   },
-  inlineHintText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: theme.colors.primaryDark,
+  badgePurpleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.secondary,
   },
 });

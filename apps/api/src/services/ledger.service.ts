@@ -316,4 +316,35 @@ export class WalletLedgerService {
       description: `Potongan komisi & biaya layanan COD order ${params.orderId}`,
     });
   }
+
+  /** Top-Up Deposit COD Driver (via Midtrans atau transfer atomik dari Available) */
+  topUpDriverDeposit(params: {
+    topUpId: string;
+    driverWalletId: string;
+    amountRp: number;
+    source: 'QRIS' | 'VA' | 'AVAILABLE';
+  }): void {
+    if (params.source === 'AVAILABLE') {
+      const debited = this.appendEntry({
+        idempotencyKey: `topup:${params.topUpId}:from_available`,
+        walletId: params.driverWalletId,
+        bucket: 'AVAILABLE',
+        direction: 'DEBIT',
+        entryType: 'DRIVER_DEPOSIT_TOPUP',
+        amountRp: params.amountRp,
+        description: `Transfer saldo siap tarik ke Deposit COD (${params.topUpId})`,
+      });
+      if (!debited) return;
+    }
+
+    this.appendEntry({
+      idempotencyKey: `topup:${params.topUpId}:credit_deposit`,
+      walletId: params.driverWalletId,
+      bucket: 'DEPOSIT',
+      direction: 'CREDIT',
+      entryType: 'DRIVER_DEPOSIT_TOPUP',
+      amountRp: params.amountRp,
+      description: `Top-Up Deposit COD via ${params.source}`,
+    });
+  }
 }

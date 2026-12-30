@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Image,
-  Modal,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,8 +8,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Rect } from 'react-native-svg';
 import {
   calculateOrderBreakdown,
   canUseCod,
@@ -20,7 +20,6 @@ import {
 import {
   MERCHANTS,
   MENU_ITEMS,
-  PROMO_VOUCHERS,
   type MerchantStore,
   type MenuItem,
   type PromoVoucher,
@@ -29,16 +28,28 @@ import {
 import { PurworejoLiveMap } from '../components/PurworejoLiveMap';
 import { formatRp, theme } from '../theme';
 
+/* ============================================================================
+ * SCREEN 3: CHECKOUT PESANAN (Stitch Checkout.html)
+ * ============================================================================ */
 interface CheckoutProps {
   cart: Record<string, number>;
   selectedAddress: SavedAddress;
+  selectedVoucher: PromoVoucher | null;
   waVerified: boolean;
-  onVerifyWa: () => void;
   onAddItem: (item: MenuItem) => void;
   onRemoveItem: (itemId: string) => void;
   onOpenAddressModal: () => void;
+  onOpenVoucherPicker: () => void;
+  onOpenWaVerify: () => void;
   onBack: () => void;
-  onPlaceOrder: (payload: {
+  onProceedQris: (payload: {
+    fulfillment: FulfillmentType;
+    paymentMethod: PaymentMethod;
+    totalRp: number;
+    merchantName: string;
+    items: Array<{ item: MenuItem; qty: number }>;
+  }) => void;
+  onPlaceOrderDirectly: (payload: {
     fulfillment: FulfillmentType;
     paymentMethod: PaymentMethod;
     totalRp: number;
@@ -47,33 +58,58 @@ interface CheckoutProps {
   }) => void;
 }
 
+const PAYMENT_OPTIONS: Array<{
+  id: PaymentMethod;
+  title: string;
+  subtitle: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  recommended?: boolean;
+}> = [
+  {
+    id: 'MIDTRANS_QRIS',
+    title: 'QRIS (Direkomendasikan)',
+    subtitle: 'Gratis MDR · Instan',
+    icon: 'qr-code-outline',
+    recommended: true,
+  },
+  {
+    id: 'MIDTRANS_EWALLET',
+    title: 'E-Wallet (GoPay / ShopeePay / Dana)',
+    subtitle: 'Konfirmasi otomatis via Midtrans',
+    icon: 'wallet-outline',
+  },
+  {
+    id: 'MIDTRANS_VA',
+    title: 'Virtual Account Bank',
+    subtitle: 'BRI, BCA, Mandiri, BNI, BPD Jateng',
+    icon: 'business-outline',
+  },
+  {
+    id: 'COD',
+    title: 'Tunai / COD',
+    subtitle: 'Maks Rp50rb · WA Terverifikasi',
+    icon: 'cash-outline',
+  },
+];
+
 export function CheckoutScreen({
   cart,
   selectedAddress,
+  selectedVoucher,
   waVerified,
-  onVerifyWa,
   onAddItem,
   onRemoveItem,
   onOpenAddressModal,
+  onOpenVoucherPicker,
+  onOpenWaVerify,
   onBack,
-  onPlaceOrder,
+  onProceedQris,
+  onPlaceOrderDirectly,
 }: CheckoutProps) {
   const insets = useSafeAreaInsets();
   const [fulfillment, setFulfillment] = useState<FulfillmentType>('DELIVERY');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MIDTRANS_QRIS');
   const [note, setNote] = useState('');
-  const [selectedVoucher, setSelectedVoucher] = useState<PromoVoucher | null>(
-    PROMO_VOUCHERS[0] ?? null,
-  );
-  const [qrisModalOpen, setQrisModalOpen] = useState(false);
-  const [waModalOpen, setWaModalOpen] = useState(false);
-  const [qrisTimer, setQrisTimer] = useState(898);
-
-  useEffect(() => {
-    if (!qrisModalOpen) return;
-    const t = setInterval(() => setQrisTimer((s) => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [qrisModalOpen]);
 
   const cartEntries = MENU_ITEMS.filter((i) => (cart[i.id] ?? 0) > 0).map((item) => ({
     item,
@@ -102,6 +138,7 @@ export function CheckoutScreen({
     selectedVoucher && itemsSubtotalRp >= selectedVoucher.minOrderRp
       ? selectedVoucher.discountRp
       : 0;
+
   const finalPayableRp = Math.max(0, breakdown.grandTotalRp - voucherDiscount);
 
   const codCheck = canUseCod({
@@ -111,37 +148,37 @@ export function CheckoutScreen({
     codBlocked: false,
   });
 
-  const handleConfirm = () => {
+  const handlePayPress = () => {
+    const payload = {
+      fulfillment,
+      paymentMethod,
+      totalRp: finalPayableRp,
+      merchantName: firstMerchant.name,
+      items: fallbackEntries,
+    };
     if (paymentMethod === 'COD') {
-      onPlaceOrder({
-        fulfillment,
-        paymentMethod,
-        totalRp: finalPayableRp,
-        merchantName: firstMerchant.name,
-        items: fallbackEntries,
-      });
+      if (!codCheck.allowed) {
+        if (!waVerified) {
+          onOpenWaVerify();
+          return;
+        }
+        Alert.alert('COD Tidak Tersedia', codCheck.reason ?? 'Pilih pembayaran Non-Tunai.');
+        return;
+      }
+      onPlaceOrderDirectly(payload);
       return;
     }
-    setQrisTimer(898);
-    setQrisModalOpen(true);
+    onProceedQris(payload);
   };
-
-  const mins = String(Math.floor(qrisTimer / 60)).padStart(2, '0');
-  const secs = String(qrisTimer % 60).padStart(2, '0');
 
   return (
     <View style={styles.root}>
       {/* Top Bar */}
-      <View
-        style={[
-          styles.topBar,
-          { paddingTop: Math.max(insets.top, 12) + 6 },
-        ]}
-      >
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
         <Pressable style={styles.iconBtn} onPress={onBack}>
-          <Ionicons name="chevron-back" size={20} color={theme.colors.ink} />
+          <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
         </Pressable>
-        <Text style={styles.topBarTitle}>Checkout Pesanan</Text>
+        <Text style={styles.topTitle}>Checkout Pesanan</Text>
         <View style={{ width: 38 }} />
       </View>
 
@@ -149,745 +186,887 @@ export function CheckoutScreen({
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
       >
-        {/* Fulfillment Switch: Antar Driver vs Ambil Sendiri */}
-        <View style={styles.segmentWrap}>
-          {(
-            [
-              { key: 'DELIVERY' as const, label: 'Antar Driver', icon: 'bicycle' as const },
-              { key: 'SELF_PICKUP' as const, label: 'Ambil Sendiri', icon: 'walk' as const },
-            ]
-          ).map((opt) => {
-            const active = fulfillment === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                onPress={() => setFulfillment(opt.key)}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+        {/* Prominent Segmented Toggle: Antar Driver vs Self-Pickup */}
+        <View style={styles.toggleCard}>
+          <Pressable
+            style={[styles.toggleOption, fulfillment === 'DELIVERY' && styles.toggleActiveGreen]}
+            onPress={() => setFulfillment('DELIVERY')}
+          >
+            <Ionicons
+              name="bicycle"
+              size={18}
+              color={fulfillment === 'DELIVERY' ? '#FFFFFF' : theme.colors.primaryDark}
+            />
+            <Text
+              style={[
+                styles.toggleLabel,
+                fulfillment === 'DELIVERY' && styles.toggleLabelActive,
+              ]}
+            >
+              Antar Driver
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={[
+              styles.toggleOption,
+              fulfillment === 'SELF_PICKUP' && styles.toggleActivePurple,
+            ]}
+            onPress={() => {
+              setFulfillment('SELF_PICKUP');
+              if (paymentMethod === 'COD') setPaymentMethod('MIDTRANS_QRIS');
+            }}
+          >
+            <Ionicons
+              name="storefront"
+              size={17}
+              color={fulfillment === 'SELF_PICKUP' ? '#FFFFFF' : theme.colors.secondary}
+            />
+            <View style={{ flexShrink: 1 }}>
+              <Text
+                style={[
+                  styles.toggleLabel,
+                  fulfillment === 'SELF_PICKUP' && styles.toggleLabelActive,
+                ]}
+                numberOfLines={1}
               >
-                <Ionicons
-                  name={opt.icon}
-                  size={16}
-                  color={active ? '#FFFFFF' : theme.colors.textSecondary}
-                />
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+                Ambil Sendiri
+              </Text>
+              <Text
+                style={[
+                  styles.toggleSub,
+                  fulfillment === 'SELF_PICKUP' && { color: '#F3ECFC' },
+                ]}
+              >
+                Self-Pickup · Rp0 Ongkir
+              </Text>
+            </View>
+          </Pressable>
         </View>
 
-        {/* Address / Pickup Card */}
-        <Pressable style={styles.card} onPress={onOpenAddressModal}>
-          <View style={styles.rowBetween}>
-            <View style={styles.rowGap8}>
-              <View style={styles.greenDotIcon}>
-                <Ionicons
-                  name={fulfillment === 'DELIVERY' ? 'location' : 'storefront'}
-                  size={16}
-                  color={theme.colors.primary}
-                />
-              </View>
-              <View>
-                <Text style={styles.cardEyebrow}>
-                  {fulfillment === 'DELIVERY' ? 'ALAMAT PENGANTARAN' : 'LOKASI AMBIL SENDIRI'}
-                </Text>
-                <Text style={styles.cardTitle}>
-                  {fulfillment === 'DELIVERY'
-                    ? `${selectedAddress.label} · ${selectedAddress.district}`
-                    : firstMerchant.name}
-                </Text>
-              </View>
-            </View>
-            {fulfillment === 'DELIVERY' && (
-              <Text style={styles.linkText}>Ubah</Text>
-            )}
-          </View>
-          <Text style={styles.mutedText}>
-            {fulfillment === 'DELIVERY'
-              ? `${selectedAddress.address} (${selectedAddress.detail})`
-              : `${firstMerchant.address} · Gratis ongkir & tanpa antre`}
-          </Text>
-        </Pressable>
-
-        {/* Cart Items Summary */}
+        {/* Address Card with Zona Wave 1 Aktif Badge */}
         <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>{firstMerchant.name}</Text>
-            <Text style={styles.greenChip}>Harga Warung</Text>
+          <View style={styles.cardHeadRow}>
+            <View style={styles.zoneBadge}>
+              <Ionicons name="checkmark-circle" size={13} color={theme.colors.primaryDark} />
+              <Text style={styles.zoneBadgeText}>Zona Wave 1 Aktif</Text>
+            </View>
+            <Pressable onPress={onOpenAddressModal}>
+              <Text style={styles.linkAction}>Ubah</Text>
+            </Pressable>
           </View>
+
+          <View style={styles.addressRow}>
+            <View style={styles.addressIconBox}>
+              <Ionicons name="location" size={18} color={theme.colors.primaryDark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.addressTitle}>
+                {fulfillment === 'SELF_PICKUP'
+                  ? `Ambil di ${firstMerchant.name}`
+                  : selectedAddress.label}
+              </Text>
+              <Text style={styles.addressDetail}>
+                {fulfillment === 'SELF_PICKUP'
+                  ? `${firstMerchant.address} · ${firstMerchant.district}`
+                  : `${selectedAddress.address}, ${selectedAddress.district}`}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Order Summary Card */}
+        <View style={styles.card}>
+          <View style={styles.cardHeadRow}>
+            <Text style={styles.cardTitle}>{firstMerchant.name}</Text>
+            <Text style={styles.mutedSmall}>
+              {fallbackEntries.reduce((a, b) => a + b.qty, 0)} item
+            </Text>
+          </View>
+
           {fallbackEntries.map(({ item, qty }) => (
-            <View key={item.id} style={styles.cartRow}>
-              <Image source={{ uri: item.imageUrl }} style={styles.cartThumb} />
+            <View key={item.id} style={styles.orderItemRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cartItemName} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                <Text style={styles.cartItemPrice}>{formatRp(item.priceRp)}</Text>
+                <Text style={styles.itemName}>{item.name}</Text>
+                <Text style={styles.itemPrice}>{formatRp(item.priceRp)}</Text>
               </View>
-              <View style={styles.qtyBox}>
-                <Pressable
-                  style={styles.qtyBtn}
-                  onPress={() => onRemoveItem(item.id)}
-                >
-                  <Ionicons name="remove" size={14} color={theme.colors.ink} />
+              <View style={styles.miniStepper}>
+                <Pressable style={styles.miniStepBtn} onPress={() => onRemoveItem(item.id)}>
+                  <Text style={styles.miniStepBtnText}>−</Text>
                 </Pressable>
-                <Text style={styles.qtyText}>{qty}</Text>
-                <Pressable
-                  style={styles.qtyBtn}
-                  onPress={() => onAddItem(item)}
-                >
-                  <Ionicons name="add" size={14} color={theme.colors.ink} />
+                <Text style={styles.miniStepVal}>{qty}</Text>
+                <Pressable style={styles.miniStepBtnAdd} onPress={() => onAddItem(item)}>
+                  <Text style={styles.miniStepBtnAddText}>+</Text>
                 </Pressable>
               </View>
             </View>
           ))}
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder="Catatan untuk warung / driver (cth: tidak pedas)..."
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.noteInput}
-          />
+
+          <View style={styles.noteInputWrap}>
+            <Ionicons name="create-outline" size={16} color={theme.colors.textMuted} />
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Catatan: tanpa sambal, pisah kuah..."
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.noteInput}
+            />
+          </View>
         </View>
 
-        {/* Promo Vouchers */}
+        {/* Voucher Strip */}
+        <Pressable style={styles.voucherCard} onPress={onOpenVoucherPicker}>
+          <View style={styles.voucherIcon}>
+            <Ionicons name="ticket" size={18} color={theme.colors.accentAmber} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.voucherTitle}>
+              {selectedVoucher
+                ? `${selectedVoucher.code} · Hemat ${formatRp(voucherDiscount)}`
+                : 'Pakai Voucher Promo Puro'}
+            </Text>
+            <Text style={styles.voucherSub}>
+              {selectedVoucher
+                ? 'Tap untuk ganti voucher lain'
+                : 'Diskon ongkir & potongan kuliner Purworejo'}
+            </Text>
+          </View>
+          <Ionicons
+            name={selectedVoucher ? 'checkmark-circle' : 'chevron-forward'}
+            size={20}
+            color={selectedVoucher ? theme.colors.primaryDark : theme.colors.textMuted}
+          />
+        </Pressable>
+
+        {/* Payment Methods */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Voucher Hemat Purworejo</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {PROMO_VOUCHERS.map((v) => {
-              const active = selectedVoucher?.code === v.code;
-              const eligible = itemsSubtotalRp >= v.minOrderRp;
+          <Text style={styles.cardTitle}>Metode Pembayaran</Text>
+          <View style={styles.paymentList}>
+            {PAYMENT_OPTIONS.map((opt) => {
+              const selected = paymentMethod === opt.id;
+              const isCod = opt.id === 'COD';
+              const codDisabled = isCod && fulfillment === 'SELF_PICKUP';
+
               return (
                 <Pressable
-                  key={v.code}
-                  onPress={() => setSelectedVoucher(active ? null : v)}
+                  key={opt.id}
+                  disabled={codDisabled}
+                  onPress={() => {
+                    if (isCod && !waVerified) {
+                      onOpenWaVerify();
+                      return;
+                    }
+                    setPaymentMethod(opt.id);
+                  }}
                   style={[
-                    styles.voucherCard,
-                    active && styles.voucherCardActive,
-                    !eligible && { opacity: 0.5 },
+                    styles.paymentRow,
+                    selected && styles.paymentRowSelected,
+                    codDisabled && { opacity: 0.48 },
                   ]}
                 >
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.voucherCode}>{v.code}</Text>
-                    {active && (
-                      <Ionicons name="checkmark-circle" size={15} color={theme.colors.primary} />
-                    )}
+                  <View
+                    style={[
+                      styles.paymentIconBox,
+                      selected && { backgroundColor: theme.colors.primarySoft },
+                    ]}
+                  >
+                    <Ionicons
+                      name={opt.icon}
+                      size={18}
+                      color={selected ? theme.colors.primaryDark : theme.colors.textSecondary}
+                    />
                   </View>
-                  <Text style={styles.voucherTitle}>{v.title}</Text>
-                  <Text style={styles.voucherSub}>Min. {formatRp(v.minOrderRp)}</Text>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.paymentTitle}>{opt.title}</Text>
+                    <Text style={styles.paymentSub}>
+                      {isCod && !waVerified
+                        ? 'Perlu Verifikasi WA Rp0 (Tap untuk aktifkan)'
+                        : opt.subtitle}
+                    </Text>
+                  </View>
+
+                  <View style={[styles.radioOuter, selected && styles.radioOuterActive]}>
+                    {selected && <View style={styles.radioInner} />}
+                  </View>
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
         </View>
 
-        {/* Payment Method Selector */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Metode Pembayaran</Text>
-          {(
-            [
-              {
-                key: 'MIDTRANS_QRIS' as PaymentMethod,
-                title: 'QRIS Midtrans (Instan)',
-                sub: 'Bebas biaya tambahan QRIS · Scan dari GoPay, Dana, ShopeePay, m-Banking',
-                icon: 'qr-code-outline' as const,
-                allowed: true,
-              },
-              {
-                key: 'MIDTRANS_VA' as PaymentMethod,
-                title: 'Virtual Account (BRI / BCA / Mandiri)',
-                sub: 'Verifikasi otomatis via Midtrans Sandbox',
-                icon: 'card-outline' as const,
-                allowed: true,
-              },
-              {
-                key: 'COD' as PaymentMethod,
-                title: 'Bayar Tunai / COD',
-                sub: codCheck.allowed
-                  ? 'Siapkan uang pas saat driver tiba (maks Rp50.000)'
-                  : codCheck.reason ?? 'Tidak tersedia untuk pesanan ini',
-                icon: 'cash-outline' as const,
-                allowed: codCheck.allowed,
-              },
-            ]
-          ).map((opt) => {
-            const active = paymentMethod === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                onPress={() => {
-                  if (opt.allowed) setPaymentMethod(opt.key);
-                  else if (!waVerified && opt.key === 'COD') setWaModalOpen(true);
-                }}
-                style={[
-                  styles.payRow,
-                  active && styles.payRowActive,
-                  !opt.allowed && { opacity: 0.65 },
-                ]}
-              >
-                <View style={styles.payIconWrap}>
-                  <Ionicons
-                    name={opt.icon}
-                    size={18}
-                    color={active ? theme.colors.primary : theme.colors.textSecondary}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.payTitle}>{opt.title}</Text>
-                  <Text style={styles.paySub}>{opt.sub}</Text>
-                </View>
-                <View style={[styles.radio, active && styles.radioActive]}>
-                  {active && <View style={styles.radioInner} />}
-                </View>
-              </Pressable>
-            );
-          })}
-
-          {!waVerified && (
-            <Pressable style={styles.waBanner} onPress={() => setWaModalOpen(true)}>
-              <Ionicons name="logo-whatsapp" size={18} color={theme.colors.whatsapp} />
-              <Text style={styles.waBannerText}>
-                Verifikasi WhatsApp Rp0 (1 ketuk) agar fitur COD aktif
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={theme.colors.primaryDark} />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Transparent Breakdown (Zero QRIS Surcharge - BI Compliant) */}
+        {/* Price Breakdown — Strictly "Biaya Layanan Aplikasi" per BI QRIS rules */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Rincian Pembayaran</Text>
-          <View style={styles.kvRow}>
-            <Text style={styles.kvLabel}>Subtotal Produk</Text>
-            <Text style={styles.kvVal}>{formatRp(breakdown.itemsSubtotalRp)}</Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.priceLabel}>Subtotal Produk</Text>
+            <Text style={styles.priceVal}>{formatRp(breakdown.itemsSubtotalRp)}</Text>
           </View>
-          <View style={styles.kvRow}>
-            <Text style={styles.kvLabel}>
-              {fulfillment === 'DELIVERY' ? 'Ongkir Driver' : 'Ongkir (Self-Pickup)'}
+          <View style={styles.priceRow}>
+            <Text style={styles.priceLabel}>
+              {fulfillment === 'SELF_PICKUP'
+                ? 'Ongkir (Self-Pickup)'
+                : `Ongkir (${selectedAddress.distanceKm} km)`}
             </Text>
-            <Text style={styles.kvVal}>{formatRp(breakdown.deliveryFeeRp)}</Text>
+            <Text style={styles.priceVal}>{formatRp(breakdown.deliveryFeeRp)}</Text>
           </View>
-          <View style={styles.kvRow}>
-            <Text style={styles.kvLabel}>Biaya Layanan Aplikasi</Text>
-            <Text style={styles.kvVal}>{formatRp(breakdown.buyerPlatformFeeRp)}</Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.priceLabel}>Biaya Layanan Aplikasi</Text>
+            <Text style={styles.priceVal}>{formatRp(breakdown.buyerPlatformFeeRp)}</Text>
           </View>
           {voucherDiscount > 0 && (
-            <View style={styles.kvRow}>
-              <Text style={[styles.kvLabel, { color: theme.colors.primary }]}>
-                Voucher ({selectedVoucher?.code})
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: theme.colors.primaryDark }]}>
+                Diskon Voucher ({selectedVoucher?.code})
               </Text>
-              <Text style={[styles.kvVal, { color: theme.colors.primary }]}>
-                -{formatRp(voucherDiscount)}
+              <Text style={[styles.priceVal, { color: theme.colors.primaryDark }]}>
+                −{formatRp(voucherDiscount)}
               </Text>
             </View>
           )}
-          <View style={styles.totalRow}>
+          <View style={styles.totalDivider} />
+          <View style={styles.priceRow}>
             <Text style={styles.totalLabel}>Total Bayar</Text>
             <Text style={styles.totalVal}>{formatRp(finalPayableRp)}</Text>
           </View>
         </View>
       </ScrollView>
 
-      {/* Sticky Confirm Bar */}
-      <View
-        style={[
-          styles.footer,
-          { paddingBottom: Math.max(insets.bottom, 12) + 4 },
-        ]}
-      >
-        <View>
-          <Text style={styles.footerLabel}>Total Tagihan</Text>
-          <Text style={styles.footerPrice}>{formatRp(finalPayableRp)}</Text>
-        </View>
-        <Pressable style={styles.footerCta} onPress={handleConfirm}>
-          <Text style={styles.footerCtaText}>
-            {paymentMethod === 'COD' ? 'Pesan COD Sekarang' : 'Bayar & Pesan'}
+      {/* Sticky Bottom CTA */}
+      <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <Pressable style={styles.payBtn} onPress={handlePayPress}>
+          <Text style={styles.payBtnText}>
+            {paymentMethod === 'COD'
+              ? `Pesan COD · ${formatRp(finalPayableRp)}`
+              : `Bayar Sekarang · ${formatRp(finalPayableRp)}`}
           </Text>
-          <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
         </Pressable>
       </View>
-
-      {/* Midtrans QRIS Sandbox Payment Modal */}
-      <Modal visible={qrisModalOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <View style={styles.rowBetween}>
-              <View>
-                <Text style={styles.modalBadge}>MIDTRANS SANDBOX · QRIS</Text>
-                <Text style={styles.modalTitle}>Selesaikan Pembayaran</Text>
-              </View>
-              <Pressable onPress={() => setQrisModalOpen(false)}>
-                <Ionicons name="close" size={22} color={theme.colors.ink} />
-              </Pressable>
-            </View>
-
-            <View style={styles.qrisBox}>
-              <Ionicons name="qr-code" size={136} color={theme.colors.ink} />
-              <Text style={styles.qrisAmount}>{formatRp(finalPayableRp)}</Text>
-              <Text style={styles.qrisTimer}>
-                Kedaluwarsa dalam {mins}:{secs} · NMID ID1026000018829
-              </Text>
-            </View>
-
-            <Text style={styles.modalNote}>
-              Mode Sandbox: klik tombol hijau di bawah untuk mensimulasikan webhook Midtrans
-              &quot;settlement&quot; berhasil secara instan.
-            </Text>
-
-            <Pressable
-              style={styles.modalPrimaryBtn}
-              onPress={() => {
-                setQrisModalOpen(false);
-                onPlaceOrder({
-                  fulfillment,
-                  paymentMethod,
-                  totalRp: finalPayableRp,
-                  merchantName: firstMerchant.name,
-                  items: fallbackEntries,
-                });
-              }}
-            >
-              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-              <Text style={styles.modalPrimaryText}>Simulasi Bayar Lunas (Sandbox)</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Reverse WhatsApp Rp0 Verification Modal */}
-      <Modal visible={waModalOpen} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <Text style={styles.modalBadge}>VERIFIKASI WHATSAPP RP0</Text>
-            <Text style={styles.modalTitle}>Aktifkan COD Tanpa Biaya OTP</Text>
-            <Text style={styles.modalNote}>
-              Di mode produksi, kamu cukup mengirim 1 pesan kode otomatis ke WhatsApp Resmi
-              Puro (Rp0 biaya OTP). Di sandbox ini, ketuk tombol di bawah untuk langsung
-              memverifikasi akunmu.
-            </Text>
-            <Pressable
-              style={styles.modalPrimaryBtn}
-              onPress={() => {
-                onVerifyWa();
-                setWaModalOpen(false);
-              }}
-            >
-              <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
-              <Text style={styles.modalPrimaryText}>Verifikasi WA Sekarang (Simulasi)</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
 
-interface TrackingProps {
-  order: {
-    code: string;
-    fulfillment: FulfillmentType;
-    paymentMethod: PaymentMethod;
-    totalRp: number;
-    merchantName: string;
-    items: Array<{ item: MenuItem; qty: number }>;
-  };
-  onOpenSupport: () => void;
-  onGoHome: () => void;
+/* ============================================================================
+ * SCREEN 9: PEMBAYARAN MIDTRANS QRIS (Stitch PembayaranQRIS.html)
+ * ============================================================================ */
+interface QrisProps {
+  amountRp: number;
+  merchantName: string;
+  onBack: () => void;
+  onPaymentConfirmed: () => void;
 }
 
-const STEPS = ['Dikonfirmasi', 'Disiapkan', 'Di Jalan', 'Selesai'];
+const QR_MATRIX: ReadonlyArray<ReadonlyArray<number>> = [
+  [1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1],
+  [1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1],
+  [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1],
+  [1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1],
+  [0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0],
+  [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1],
+  [0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0],
+  [1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0],
+  [1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1],
+  [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1],
+  [1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0],
+  [1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1, 1],
+];
 
-export function TrackingScreen({ order, onOpenSupport, onGoHome }: TrackingProps) {
+export function QrisPaymentScreen({
+  amountRp,
+  merchantName,
+  onBack,
+  onPaymentConfirmed,
+}: QrisProps) {
   const insets = useSafeAreaInsets();
-  const [stepIndex, setStepIndex] = useState(2);
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [driverMsgs, setDriverMsgs] = useState([
-    { id: 'd1', from: 'DRIVER', text: 'Halo kak, pesanan sudah saya ambil dari warung. OTW Jl. A. Yani ya!', time: '09:24' },
-  ]);
-  const [rating, setRating] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(872); // 14:32
+  const [guideOpen, setGuideOpen] = useState(true);
 
-  const etaMins = Math.max(0, (3 - stepIndex) * 5 + 1);
-  const distKm = Math.max(0.1, (3 - stepIndex) * 0.9 + 0.3);
+  useEffect(() => {
+    const id = setInterval(() => {
+      setSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
-  const sendDriverMsg = () => {
-    if (!chatInput.trim()) return;
-    const text = chatInput.trim();
-    setChatInput('');
-    setDriverMsgs((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, from: 'USER', text, time: 'Baru saja' },
-      { id: `d-${Date.now() + 1}`, from: 'DRIVER', text: 'Siap kak, sebentar lagi sampai depan pagar hijau!', time: 'Baru saja' },
-    ]);
-  };
+  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+  const ss = String(secondsLeft % 60).padStart(2, '0');
 
   return (
     <View style={styles.root}>
-      {/* Floating Header over Live Map */}
-      <View
-        style={[
-          styles.trackHeader,
-          { paddingTop: Math.max(insets.top, 12) + 6 },
-        ]}
-      >
-        <Pressable style={styles.iconBtn} onPress={onGoHome}>
-          <Ionicons name="chevron-back" size={20} color={theme.colors.ink} />
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+        <Pressable style={styles.iconBtn} onPress={onBack}>
+          <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
         </Pressable>
-        <View style={styles.orderCodePill}>
-          <Text style={styles.orderCodeText}>Order #{order.code}</Text>
-        </View>
-        <Pressable style={styles.iconBtn} onPress={onOpenSupport}>
-          <Ionicons name="headset-outline" size={19} color={theme.colors.ink} />
-        </Pressable>
+        <Text style={styles.topTitle}>Pembayaran QRIS</Text>
+        <View style={{ width: 38 }} />
       </View>
 
+      <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
+        {/* Countdown Pill */}
+        <View style={styles.countdownPill}>
+          <Ionicons name="timer-outline" size={16} color={theme.colors.accentAmber} />
+          <Text style={styles.countdownText}>Selesaikan dalam {mm}:{ss}</Text>
+        </View>
+
+        {/* Crisp QRIS Card */}
+        <View style={styles.qrisCard}>
+          <View style={styles.qrisHeader}>
+            <View>
+              <Text style={styles.qrisLogo}>QRIS</Text>
+              <Text style={styles.qrisStd}>Standar Pembayaran Nasional</Text>
+            </View>
+            <View style={styles.qrisVerified}>
+              <Ionicons name="shield-checkmark" size={14} color={theme.colors.primaryDark} />
+              <Text style={styles.qrisVerifiedText}>PURO PURWOREJO</Text>
+            </View>
+          </View>
+
+          <Text style={styles.qrisAmount}>{formatRp(amountRp)}</Text>
+          <Text style={styles.qrisMerchantSub}>Order {merchantName}</Text>
+
+          {/* Crisp SVG QR Vector */}
+          <View style={styles.qrBox}>
+            <Svg width={182} height={182} viewBox="0 0 130 130">
+              <Rect x="0" y="0" width="130" height="130" rx="8" fill="#FFFFFF" />
+              {QR_MATRIX.map((row, rIdx) =>
+                row.map((cell, cIdx) =>
+                  cell === 1 ? (
+                    <Rect
+                      key={`${rIdx}-${cIdx}`}
+                      x={cIdx * 10 + 1}
+                      y={rIdx * 10 + 1}
+                      width="8.5"
+                      height="8.5"
+                      rx="1.5"
+                      fill="#101828"
+                    />
+                  ) : null,
+                ),
+              )}
+            </Svg>
+            <View style={styles.qrCenterBadge}>
+              <Text style={styles.qrCenterText}>puro</Text>
+            </View>
+          </View>
+
+          <Text style={styles.qrisSupportNote}>
+            Didukung oleh GoPay, ShopeePay, OVO, Dana, BCA, BRI, Mandiri &amp; semua aplikasi QRIS
+          </Text>
+
+          <View style={styles.qrisActions}>
+            <Pressable
+              style={styles.qrisSecondaryBtn}
+              onPress={() =>
+                Alert.alert('QR Tersimpan', 'Gambar QRIS disimpan ke galeri HP Anda.')
+              }
+            >
+              <Ionicons name="download-outline" size={17} color={theme.colors.ink} />
+              <Text style={styles.qrisSecondaryText}>Simpan Gambar QR</Text>
+            </Pressable>
+
+            <Pressable style={styles.qrisPrimaryBtn} onPress={onPaymentConfirmed}>
+              <Ionicons name="refresh" size={17} color="#FFFFFF" />
+              <Text style={styles.qrisPrimaryText}>Cek Status Pembayaran</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Collapsible Guide */}
+        <View style={styles.card}>
+          <Pressable
+            style={styles.cardHeadRow}
+            onPress={() => setGuideOpen((v) => !v)}
+          >
+            <Text style={styles.cardTitle}>Cara bayar via Mobile Banking / E-Wallet</Text>
+            <Ionicons
+              name={guideOpen ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={theme.colors.textMuted}
+            />
+          </Pressable>
+          {guideOpen && (
+            <View style={styles.guideSteps}>
+              <Text style={styles.guideStepText}>
+                1. Buka aplikasi Mobile Banking atau E-Wallet Anda.
+              </Text>
+              <Text style={styles.guideStepText}>
+                2. Pilih menu Scan QR / QRIS lalu arahkan ke kode di atas.
+              </Text>
+              <Text style={styles.guideStepText}>
+                3. Pastikan nama merchant PURO PURWOREJO dan nominal {formatRp(amountRp)} sesuai.
+              </Text>
+              <Text style={styles.guideStepText}>
+                4. Masukkan PIN untuk menyelesaikan pembayaran instan.
+              </Text>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+/* ============================================================================
+ * SCREEN 4: LIVE ORDER TRACKING (Stitch LiveTracking.html)
+ * ============================================================================ */
+interface TrackingProps {
+  orderCode: string;
+  merchantName: string;
+  fulfillment: FulfillmentType;
+  totalRp: number;
+  onBack: () => void;
+  onOpenChat: () => void;
+  onOrderCompleted: () => void;
+}
+
+const TIMELINE_STEPS = [
+  { key: 'ACCEPTED', label: 'Diterima', icon: 'checkmark' as const },
+  { key: 'PREPARING', label: 'Disiapkan', icon: 'flame' as const },
+  { key: 'DELIVERING', label: 'Diantar', icon: 'bicycle' as const },
+  { key: 'COMPLETED', label: 'Selesai', icon: 'home' as const },
+];
+
+export function TrackingScreen({
+  orderCode,
+  merchantName,
+  fulfillment,
+  totalRp,
+  onBack,
+  onOpenChat,
+  onOrderCompleted,
+}: TrackingProps) {
+  const insets = useSafeAreaInsets();
+  const [stepIdx, setStepIdx] = useState(2); // Active: Diantar
+  const [modePreview, setModePreview] = useState<FulfillmentType>(fulfillment);
+
+  return (
+    <View style={styles.root}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: 110 }}
       >
-        {/* Live Purworejo Map OR Self-Pickup PIN Card */}
-        {order.fulfillment === 'DELIVERY' ? (
+        {/* Top Interactive Purworejo Vector Map */}
+        <View style={styles.mapHero}>
           <PurworejoLiveMap
-            stepIndex={stepIndex}
-            merchantName={order.merchantName}
-            etaMins={etaMins}
-            distanceKm={distKm}
+            merchantName={merchantName}
+            etaMins={stepIdx >= 3 ? 0 : 9}
+            stepIndex={stepIdx}
+            distanceKm={1.4}
           />
-        ) : (
-          <View style={styles.pickupPinBanner}>
-            <Text style={styles.pickupPinEyebrow}>PIN PENGAMBILAN SELF-PICKUP</Text>
-            <Text style={styles.pickupPinCode}>4 8 2 9</Text>
-            <Text style={styles.pickupPinSub}>
-              Tunjukkan PIN ini ke kasir {order.merchantName} saat mengambil pesananmu.
-            </Text>
+          <View style={[styles.mapOverlayHeader, { top: Math.max(insets.top, 12) + 6 }]}>
+            <Pressable style={styles.roundBtn} onPress={onBack}>
+              <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
+            </Pressable>
+            <View style={styles.etaHeroPill}>
+              <Ionicons name="flash" size={14} color={theme.colors.accent} />
+              <Text style={styles.etaHeroText}>
+                {stepIdx >= 3 ? 'Pesanan Tiba!' : 'Tiba dalam 9 menit'}
+              </Text>
+            </View>
           </View>
-        )}
+        </View>
 
-        {/* Bottom Sheet Style Status Card (Modeled on Reference 3) */}
-        <View style={styles.trackSheet}>
-          <View style={styles.rowBetween}>
+        {/* Overlapping Status Sheet */}
+        <View style={styles.trackingSheet}>
+          <View style={styles.orderBadgeRow}>
             <View>
-              <Text style={styles.trackSub}>
-                {stepIndex >= 3 ? 'Pesanan telah diterima' : 'Estimasi tiba dalam'}
-              </Text>
-              <Text style={styles.trackBigEta}>
-                {stepIndex >= 3 ? 'Selesai!' : `${etaMins} menit`}
+              <Text style={styles.orderMiniCode}>ORDER #{orderCode}</Text>
+              <Text style={styles.orderMainStatus}>
+                {orderCode} · {stepIdx >= 3 ? 'Selesai' : 'Sedang Diantar'}
               </Text>
             </View>
-            <View style={styles.onTimeBadge}>
-              <Text style={styles.onTimeText}>
-                {stepIndex >= 3 ? 'Lunas' : 'Tepat Waktu'}
+            <View style={styles.onTheWayPill}>
+              <Text style={styles.onTheWayText}>
+                {stepIdx >= 3 ? 'Completed' : 'On the way'}
               </Text>
             </View>
           </View>
 
-          {/* 4-Segment Progress Stepper */}
-          <View style={styles.stepBarRow}>
-            {STEPS.map((label, idx) => {
-              const done = idx <= stepIndex;
+          {/* 4-Step Tactile Progress Timeline */}
+          <View style={styles.timelineRow}>
+            {TIMELINE_STEPS.map((st, idx) => {
+              const done = idx <= stepIdx;
+              const current = idx === stepIdx;
               return (
-                <View key={label} style={styles.stepCol}>
-                  <View style={[styles.stepTrack, done && styles.stepTrackActive]} />
-                  <Text style={[styles.stepLabel, done && styles.stepLabelActive]}>
-                    {label}
+                <Pressable
+                  key={st.key}
+                  style={styles.timelineItem}
+                  onPress={() => setStepIdx(idx)}
+                >
+                  <View
+                    style={[
+                      styles.timelineCircle,
+                      done && styles.timelineCircleDone,
+                      current && styles.timelineCircleCurrent,
+                    ]}
+                  >
+                    <Ionicons
+                      name={st.icon}
+                      size={14}
+                      color={done ? '#FFFFFF' : theme.colors.textMuted}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.timelineLabel,
+                      done && { color: theme.colors.primaryDark, fontWeight: '800' },
+                    ]}
+                  >
+                    {st.label}
                   </Text>
-                </View>
+                </Pressable>
               );
             })}
           </View>
 
-          {/* Sandbox Step Simulator Control */}
-          <Pressable
-            style={styles.simBtn}
-            onPress={() => setStepIndex((i) => (i >= 3 ? 0 : i + 1))}
-          >
-            <Ionicons name="play-skip-forward-outline" size={15} color={theme.colors.primaryDark} />
-            <Text style={styles.simBtnText}>
-              Simulasi Sandbox: {stepIndex >= 3 ? 'Ulangi dari Dikonfirmasi' : `Lanjut ke "${STEPS[stepIndex + 1]}"`}
-            </Text>
-          </Pressable>
-
-          {/* Driver Card (Modeled on Reference 3) */}
-          {order.fulfillment === 'DELIVERY' && (
-            <View style={styles.driverCard}>
-              <View style={styles.driverAvatar}>
-                <Text style={styles.driverAvatarText}>BS</Text>
-              </View>
-              <View style={{ flex: 1 }}>
+          {/* Driver Profile Card */}
+          <View style={styles.driverCard}>
+            <View style={styles.driverAvatar}>
+              <MaterialCommunityIcons name="motorbike" size={22} color={theme.colors.primaryDark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.driverNameRow}>
                 <Text style={styles.driverName}>Budi Santoso</Text>
-                <View style={styles.rowGap8}>
-                  <Ionicons name="star" size={12} color="#F59E0B" />
-                  <Text style={styles.driverMeta}>4.9 · Honda Beat AA 4512 CL</Text>
-                </View>
+                <Text style={styles.driverStar}>· ★ 4.9</Text>
               </View>
-              <Pressable style={styles.driverActionOutline} onPress={() => setChatOpen(true)}>
-                <Ionicons name="chatbubble-ellipses-outline" size={18} color={theme.colors.ink} />
-              </Pressable>
-              <Pressable style={styles.driverActionGreen} onPress={() => setChatOpen(true)}>
-                <Ionicons name="call" size={18} color="#FFFFFF" />
-              </Pressable>
+              <Text style={styles.driverVehicle}>Honda Beat · AA 4512 CL</Text>
             </View>
-          )}
-
-          {/* Rating Prompt when Completed */}
-          {stepIndex >= 3 && (
-            <View style={styles.rateCard}>
-              <Text style={styles.cardTitle}>Beri Rating untuk Warung &amp; Driver</Text>
-              <View style={styles.starPickRow}>
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Pressable key={s} onPress={() => setRating(s)}>
-                    <Ionicons
-                      name={s <= rating ? 'star' : 'star-outline'}
-                      size={30}
-                      color="#F59E0B"
-                    />
-                  </Pressable>
-                ))}
-              </View>
-              {rating > 0 && (
-                <Text style={styles.rateThanks}>
-                  Terima kasih! Ulasan {rating}★ tersimpan untuk {order.merchantName}.
-                </Text>
-              )}
-            </View>
-          )}
-
-          {/* Ordered Items Summary */}
-          <View style={styles.card}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>Ringkasan Pesanan</Text>
-              <Text style={styles.mutedText}>{order.paymentMethod.replace('MIDTRANS_', '')}</Text>
-            </View>
-            {order.items.map(({ item, qty }) => (
-              <View key={item.id} style={styles.orderItemRow}>
-                <Image source={{ uri: item.imageUrl }} style={styles.orderItemThumb} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.orderItemName}>{item.name}</Text>
-                  <Text style={styles.mutedText}>{qty}× · {item.unitLabel}</Text>
-                </View>
-                <Text style={styles.kvVal}>{formatRp(item.priceRp * qty)}</Text>
-              </View>
-            ))}
-            <View style={styles.totalRow}>
-              <Text style={styles.totalLabel}>Total Dibayar</Text>
-              <Text style={styles.totalVal}>{formatRp(order.totalRp)}</Text>
-            </View>
+            <Pressable style={styles.chatCircleBtn} onPress={onOpenChat}>
+              <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
+            </Pressable>
+            <Pressable
+              style={styles.callCircleBtn}
+              onPress={() =>
+                Alert.alert('Hubungi Driver', 'Membuka WhatsApp / Telepon Budi Santoso...')
+              }
+            >
+              <Ionicons name="call" size={18} color={theme.colors.primaryDark} />
+            </Pressable>
           </View>
 
-          <Pressable style={styles.helpBtn} onPress={onOpenSupport}>
-            <Ionicons name="shield-checkmark-outline" size={16} color={theme.colors.purple} />
-            <Text style={styles.helpBtnText}>Ada kendala pesanan? Hubungi CS Puro</Text>
+          {/* Mode Self-Pickup PIN Card — Stitch LiveTracking.html */}
+          <View style={styles.pinCard}>
+            <View style={styles.pinTopRow}>
+              <View style={styles.pinModeBadge}>
+                <Ionicons name="storefront" size={14} color={theme.colors.secondary} />
+                <Text style={styles.pinModeText}>Mode Self-Pickup</Text>
+              </View>
+              <Pressable
+                onPress={() =>
+                  setModePreview((m) => (m === 'DELIVERY' ? 'SELF_PICKUP' : 'DELIVERY'))
+                }
+              >
+                <Text style={styles.pinSwitchHint}>
+                  {modePreview === 'SELF_PICKUP' ? 'Aktif' : 'Lihat PIN'}
+                </Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.pinLabel}>PIN Pengambilan</Text>
+            <View style={styles.pinDigitsRow}>
+              {['4', '8', '2', '9'].map((d, i) => (
+                <View key={i} style={styles.pinDigitBox}>
+                  <Text style={styles.pinDigitText}>{d}</Text>
+                </View>
+              ))}
+            </View>
+            <Text style={styles.pinCaption}>
+              Tunjukkan PIN ini ke kasir {merchantName} saat mengambil pesanan ({formatRp(totalRp)}).
+            </Text>
+          </View>
+
+          {/* Demo Action: Complete & Rate */}
+          <Pressable style={styles.completeOrderBtn} onPress={onOrderCompleted}>
+            <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
+            <Text style={styles.completeOrderText}>Konfirmasi Pesanan Diterima &amp; Beri Rating</Text>
           </Pressable>
         </View>
       </ScrollView>
-
-      {/* In-App Driver Chat Modal */}
-      <Modal visible={chatOpen} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.modalTitle}>Chat Driver · Budi Santoso</Text>
-              <Pressable onPress={() => setChatOpen(false)}>
-                <Ionicons name="close" size={22} color={theme.colors.ink} />
-              </Pressable>
-            </View>
-            <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={{ gap: 8 }}>
-              {driverMsgs.map((m) => (
-                <View
-                  key={m.id}
-                  style={[
-                    styles.chatBubble,
-                    m.from === 'USER' ? styles.chatBubbleUser : styles.chatBubbleDriver,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chatText,
-                      m.from === 'USER' && { color: '#FFFFFF' },
-                    ]}
-                  >
-                    {m.text}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.chatTime,
-                      m.from === 'USER' && { color: '#D1FADF' },
-                    ]}
-                  >
-                    {m.time}
-                  </Text>
-                </View>
-              ))}
-            </ScrollView>
-            <View style={styles.chatInputRow}>
-              <TextInput
-                value={chatInput}
-                onChangeText={setChatInput}
-                placeholder="Tulis pesan untuk driver..."
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.chatInput}
-              />
-              <Pressable style={styles.chatSendBtn} onPress={sendDriverMsg}>
-                <Ionicons name="send" size={16} color="#FFFFFF" />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.colors.bg },
+  root: {
+    flex: 1,
+    backgroundColor: theme.colors.bg,
+  },
   topBar: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderLight,
   },
-  topBarTitle: { fontSize: 16.5, fontWeight: '800', color: theme.colors.ink },
   iconBtn: {
     width: 38,
     height: 38,
-    borderRadius: 11,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderRadius: 19,
+    backgroundColor: theme.colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollBody: { padding: 16, gap: 12, paddingBottom: 110 },
-  segmentWrap: {
-    flexDirection: 'row',
-    backgroundColor: '#E9EFEC',
-    padding: 4,
-    borderRadius: 12,
-    gap: 4,
+  topTitle: {
+    fontSize: 16.5,
+    fontWeight: '800',
+    color: theme.colors.ink,
   },
-  segmentBtn: {
+  scrollBody: {
+    padding: 16,
+    gap: 14,
+    paddingBottom: 112,
+  },
+  toggleCard: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radius.xl,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: 5,
+    gap: 6,
+    ...theme.shadow.sm,
+  },
+  toggleOption: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 9,
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderRadius: theme.radius.lg,
   },
-  segmentBtnActive: {
-    backgroundColor: theme.colors.primary,
-    ...theme.shadow.sm,
+  toggleActiveGreen: {
+    backgroundColor: theme.colors.primaryDark,
   },
-  segmentText: { fontSize: 13.5, fontWeight: '700', color: theme.colors.textSecondary },
-  segmentTextActive: { color: '#FFFFFF' },
+  toggleActivePurple: {
+    backgroundColor: theme.colors.secondary,
+  },
+  toggleLabel: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  toggleLabelActive: {
+    color: '#FFFFFF',
+  },
+  toggleSub: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: theme.colors.secondary,
+  },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    gap: 10,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
-    borderColor: theme.colors.borderLight,
+    borderColor: theme.colors.border,
+    padding: 14,
+    gap: 12,
     ...theme.shadow.sm,
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  rowGap8: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  greenDotIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: theme.colors.primaryLight,
+  cardHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  mutedSmall: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
+  zoneBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
+  },
+  zoneBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: theme.colors.primaryDark,
+  },
+  linkAction: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: theme.colors.primaryDark,
+  },
+  addressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  addressIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: theme.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardEyebrow: { fontSize: 10, fontWeight: '800', color: theme.colors.primary, letterSpacing: 0.5 },
-  cardTitle: { fontSize: 14.5, fontWeight: '800', color: theme.colors.ink },
-  mutedText: { fontSize: 12, color: theme.colors.textMuted, lineHeight: 17 },
-  linkText: { fontSize: 13, fontWeight: '800', color: theme.colors.primary },
-  greenChip: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    color: theme.colors.primaryDark,
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  addressTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: theme.colors.ink,
   },
-  cartRow: {
+  addressDetail: {
+    fontSize: 12.5,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  orderItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
-    paddingVertical: 4,
   },
-  cartThumb: { width: 46, height: 46, borderRadius: 10 },
-  cartItemName: { fontSize: 13.5, fontWeight: '700', color: theme.colors.ink },
-  cartItemPrice: { fontSize: 12.5, fontWeight: '700', color: theme.colors.primary },
-  qtyBox: {
+  itemName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  itemPrice: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: theme.colors.primaryDark,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  miniStepper: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  qtyBtn: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center' },
-  qtyText: { fontSize: 13, fontWeight: '800', color: theme.colors.ink },
-  noteInput: {
     backgroundColor: theme.colors.bg,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 12.5,
-    color: theme.colors.ink,
     borderWidth: 1,
-    borderColor: theme.colors.borderLight,
-  },
-  voucherCard: {
-    width: 196,
-    padding: 11,
-    borderRadius: 12,
-    borderWidth: 1.5,
     borderColor: theme.colors.border,
+    borderRadius: theme.radius.full,
+    padding: 3,
+  },
+  miniStepBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: '#FFFFFF',
-    gap: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  voucherCardActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryLight,
+  miniStepBtnText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: theme.colors.ink,
   },
-  voucherCode: { fontSize: 11, fontWeight: '800', color: theme.colors.primaryDark },
-  voucherTitle: { fontSize: 12.5, fontWeight: '800', color: theme.colors.ink },
-  voucherSub: { fontSize: 11, color: theme.colors.textMuted },
-  payRow: {
+  miniStepVal: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    minWidth: 14,
+    textAlign: 'center',
+  },
+  miniStepBtnAdd: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniStepBtnAddText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  noteInputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 11,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: theme.colors.borderLight,
+    gap: 8,
+    backgroundColor: theme.colors.bg,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
-  payRowActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: '#F5FCF8',
+  noteInput: {
+    flex: 1,
+    fontSize: 12.5,
+    color: theme.colors.ink,
+    paddingVertical: 0,
   },
-  payIconWrap: {
+  voucherCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: theme.colors.accentSoft,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: theme.radius.xl,
+    padding: 13,
+  },
+  voucherIcon: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voucherTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  voucherSub: {
+    fontSize: 11.5,
+    color: theme.colors.textSecondary,
+    marginTop: 1,
+  },
+  paymentList: {
+    gap: 9,
+  },
+  paymentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 11,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: '#FFFFFF',
+  },
+  paymentRowSelected: {
+    borderColor: theme.colors.primary,
+    backgroundColor: '#F5FBF8',
+  },
+  paymentIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     backgroundColor: theme.colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  payTitle: { fontSize: 13.5, fontWeight: '700', color: theme.colors.ink },
-  paySub: { fontSize: 11, color: theme.colors.textMuted, marginTop: 1 },
-  radio: {
+  paymentTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  paymentSub: {
+    fontSize: 11.5,
+    color: theme.colors.textMuted,
+    marginTop: 1,
+  },
+  radioOuter: {
     width: 20,
     height: 20,
     borderRadius: 10,
@@ -896,238 +1075,459 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioActive: { borderColor: theme.colors.primary },
-  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.colors.primary },
-  waBanner: {
+  radioOuterActive: {
+    borderColor: theme.colors.primary,
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: theme.colors.primary,
+  },
+  priceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: theme.colors.primaryLight,
-    padding: 10,
-    borderRadius: 10,
-  },
-  waBannerText: { flex: 1, fontSize: 12, fontWeight: '700', color: theme.colors.primaryDark },
-  kvRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  kvLabel: { fontSize: 13, color: theme.colors.textSecondary },
-  kvVal: { fontSize: 13, fontWeight: '700', color: theme.colors.ink },
-  totalRow: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderLight,
-    paddingTop: 10,
-    marginTop: 2,
   },
-  totalLabel: { fontSize: 14.5, fontWeight: '800', color: theme.colors.ink },
-  totalVal: { fontSize: 16.5, fontWeight: '800', color: theme.colors.primaryDark },
-  footer: {
+  priceLabel: {
+    fontSize: 13,
+    color: theme.colors.textSecondary,
+  },
+  priceVal: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: theme.colors.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  totalDivider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+  },
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  totalVal: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: theme.colors.primaryDark,
+    fontVariant: ['tabular-nums'],
+  },
+  stickyFooter: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
+    bottom: 0,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
     paddingHorizontal: 16,
     paddingTop: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
   },
-  footerLabel: { fontSize: 11, color: theme.colors.textMuted, fontWeight: '600' },
-  footerPrice: { fontSize: 17, fontWeight: '800', color: theme.colors.ink },
-  footerCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 13,
-    borderRadius: 12,
-  },
-  footerCtaText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(16,24,40,0.52)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    gap: 14,
-  },
-  modalBadge: { fontSize: 10.5, fontWeight: '800', color: theme.colors.primary, letterSpacing: 0.6 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: theme.colors.ink },
-  qrisBox: {
-    alignItems: 'center',
-    backgroundColor: theme.colors.bg,
-    borderRadius: 16,
-    padding: 18,
-    gap: 6,
-  },
-  qrisAmount: { fontSize: 22, fontWeight: '800', color: theme.colors.ink },
-  qrisTimer: { fontSize: 12, color: theme.colors.textMuted, fontWeight: '600' },
-  modalNote: { fontSize: 12.5, color: theme.colors.textSecondary, lineHeight: 18 },
-  modalPrimaryBtn: {
+  payBtn: {
+    backgroundColor: theme.colors.primaryDark,
+    borderRadius: theme.radius.full,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: theme.colors.primary,
-    paddingVertical: 14,
-    borderRadius: 12,
+    ...theme.shadow.lg,
   },
-  modalPrimaryText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
-  trackHeader: {
+  payBtnText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  countdownPill: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: theme.colors.accentSoft,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: theme.radius.full,
+  },
+  countdownText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: theme.colors.accentAmber,
+    fontVariant: ['tabular-nums'],
+  },
+  qrisCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radius.xxl,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: 18,
+    alignItems: 'center',
+    gap: 10,
+    ...theme.shadow.md,
+  },
+  qrisHeader: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
     paddingBottom: 10,
-    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderLight,
+    borderBottomColor: theme.colors.border,
   },
-  orderCodePill: {
-    backgroundColor: theme.colors.bg,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+  qrisLogo: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: theme.colors.ink,
+    letterSpacing: 1,
   },
-  orderCodeText: { fontSize: 12.5, fontWeight: '800', color: theme.colors.ink },
-  pickupPinBanner: {
-    backgroundColor: '#0F663C',
-    padding: 24,
+  qrisStd: {
+    fontSize: 10.5,
+    color: theme.colors.textMuted,
+  },
+  qrisVerified: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
   },
-  pickupPinEyebrow: { color: '#D1FADF', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  pickupPinCode: { color: '#F5B82E', fontSize: 36, fontWeight: '900', letterSpacing: 6 },
-  pickupPinSub: { color: '#FFFFFF', fontSize: 12.5, textAlign: 'center' },
-  trackSheet: {
-    marginTop: -14,
-    backgroundColor: theme.colors.bg,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 16,
-    gap: 14,
+  qrisVerifiedText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: theme.colors.primaryDark,
   },
-  trackSub: { fontSize: 12.5, color: theme.colors.textMuted, fontWeight: '600' },
-  trackBigEta: { fontSize: 26, fontWeight: '800', color: theme.colors.ink },
-  onTimeBadge: {
-    backgroundColor: theme.colors.primaryLight,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+  qrisAmount: {
+    fontSize: 26,
+    fontWeight: '900',
+    color: theme.colors.primaryDark,
+    fontVariant: ['tabular-nums'],
+  },
+  qrisMerchantSub: {
+    fontSize: 12.5,
+    color: theme.colors.textMuted,
+    marginTop: -6,
+  },
+  qrBox: {
+    padding: 14,
+    borderRadius: theme.radius.xl,
+    borderWidth: 1.5,
+    borderColor: theme.colors.border,
+    backgroundColor: '#FFFFFF',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 6,
+  },
+  qrCenterBadge: {
+    position: 'absolute',
+    backgroundColor: theme.colors.primaryDark,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
-  onTimeText: { fontSize: 12, fontWeight: '800', color: theme.colors.primaryDark },
-  stepBarRow: { flexDirection: 'row', gap: 6 },
-  stepCol: { flex: 1, gap: 5 },
-  stepTrack: { height: 5, borderRadius: 3, backgroundColor: '#DCE4DF' },
-  stepTrackActive: { backgroundColor: theme.colors.primary },
-  stepLabel: { fontSize: 10.5, fontWeight: '600', color: theme.colors.textMuted },
-  stepLabelActive: { color: theme.colors.primaryDark, fontWeight: '800' },
-  simBtn: {
+  qrCenterText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  qrisSupportNote: {
+    fontSize: 11.5,
+    color: theme.colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  qrisActions: {
+    width: '100%',
+    gap: 10,
+    marginTop: 6,
+  },
+  qrisSecondaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    backgroundColor: theme.colors.primaryLight,
-    paddingVertical: 9,
-    borderRadius: 10,
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: theme.radius.full,
     borderWidth: 1,
-    borderColor: '#BEE3CE',
+    borderColor: theme.colors.border,
+    backgroundColor: '#FFFFFF',
   },
-  simBtnText: { fontSize: 12, fontWeight: '700', color: theme.colors.primaryDark },
+  qrisSecondaryText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: theme.colors.ink,
+  },
+  qrisPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 13,
+    borderRadius: theme.radius.full,
+    backgroundColor: theme.colors.primaryDark,
+  },
+  qrisPrimaryText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  guideSteps: {
+    gap: 7,
+  },
+  guideStepText: {
+    fontSize: 12.5,
+    color: theme.colors.textSecondary,
+    lineHeight: 18,
+  },
+  mapHero: {
+    position: 'relative',
+  },
+  mapOverlayHeader: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  roundBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...theme.shadow.md,
+  },
+  etaHeroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: theme.colors.ink,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: theme.radius.full,
+    ...theme.shadow.md,
+  },
+  etaHeroText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  trackingSheet: {
+    marginTop: -20,
+    backgroundColor: theme.colors.bg,
+    borderTopLeftRadius: theme.radius.xxl,
+    borderTopRightRadius: theme.radius.xxl,
+    padding: 16,
+    gap: 14,
+  },
+  orderBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  orderMiniCode: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: theme.colors.textMuted,
+    letterSpacing: 0.4,
+  },
+  orderMainStatus: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: theme.colors.ink,
+    marginTop: 2,
+  },
+  onTheWayPill: {
+    backgroundColor: theme.colors.primarySoft,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: theme.radius.full,
+  },
+  onTheWayText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: theme.colors.primaryDark,
+  },
+  timelineRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: theme.radius.xl,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+  },
+  timelineItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  timelineCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: theme.colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timelineCircleDone: {
+    backgroundColor: theme.colors.primary,
+  },
+  timelineCircleCurrent: {
+    backgroundColor: theme.colors.primaryDark,
+    borderWidth: 3,
+    borderColor: theme.colors.primarySoft,
+  },
+  timelineLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: theme.colors.textMuted,
+  },
   driverCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 11,
     backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 16,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
-    borderColor: theme.colors.borderLight,
+    borderColor: theme.colors.border,
+    padding: 13,
     ...theme.shadow.sm,
   },
   driverAvatar: {
     width: 44,
     height: 44,
-    borderRadius: 12,
-    backgroundColor: theme.colors.goldLight,
+    borderRadius: 22,
+    backgroundColor: theme.colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  driverAvatarText: { fontSize: 15, fontWeight: '800', color: theme.colors.amber },
-  driverName: { fontSize: 14.5, fontWeight: '800', color: theme.colors.ink },
-  driverMeta: { fontSize: 12, color: theme.colors.textMuted },
-  driverActionOutline: {
+  driverNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  driverName: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: theme.colors.ink,
+  },
+  driverStar: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: theme.colors.accentAmber,
+  },
+  driverVehicle: {
+    fontSize: 12,
+    color: theme.colors.textMuted,
+    marginTop: 2,
+  },
+  chatCircleBtn: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 19,
+    backgroundColor: theme.colors.primaryDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: theme.colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinCard: {
+    backgroundColor: theme.colors.accentSoft,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: '#FDE68A',
+    borderRadius: theme.radius.xl,
+    padding: 16,
+    gap: 10,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  driverActionGreen: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: theme.colors.primary,
+  pinTopRow: {
+    width: '100%',
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
   },
-  rateCard: {
+  pinModeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: theme.colors.secondarySoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.radius.full,
+  },
+  pinModeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: theme.colors.secondary,
+  },
+  pinSwitchHint: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: theme.colors.accentAmber,
+  },
+  pinLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: theme.colors.textSecondary,
+  },
+  pinDigitsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  pinDigitBox: {
+    width: 48,
+    height: 54,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+    borderWidth: 1.5,
+    borderColor: theme.colors.accent,
     alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: theme.colors.borderLight,
+    justifyContent: 'center',
+    ...theme.shadow.sm,
   },
-  starPickRow: { flexDirection: 'row', gap: 10 },
-  rateThanks: { fontSize: 12, fontWeight: '700', color: theme.colors.primary },
-  orderItemRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  orderItemThumb: { width: 42, height: 42, borderRadius: 9 },
-  orderItemName: { fontSize: 13.5, fontWeight: '700', color: theme.colors.ink },
-  helpBtn: {
+  pinDigitText: {
+    fontSize: 24,
+    fontWeight: '900',
+    color: theme.colors.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  pinCaption: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  completeOrderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    backgroundColor: theme.colors.purpleLight,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  helpBtnText: { fontSize: 13, fontWeight: '800', color: theme.colors.purple },
-  chatBubble: { padding: 10, borderRadius: 12, maxWidth: '82%' },
-  chatBubbleDriver: { alignSelf: 'flex-start', backgroundColor: theme.colors.bg },
-  chatBubbleUser: { alignSelf: 'flex-end', backgroundColor: theme.colors.primary },
-  chatText: { fontSize: 13, color: theme.colors.ink, lineHeight: 18 },
-  chatTime: { fontSize: 10, color: theme.colors.textMuted, marginTop: 3 },
-  chatInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  chatInput: {
-    flex: 1,
-    backgroundColor: theme.colors.bg,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: theme.colors.ink,
-  },
-  chatSendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    gap: 8,
     backgroundColor: theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: theme.radius.full,
+  },
+  completeOrderText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
 });
