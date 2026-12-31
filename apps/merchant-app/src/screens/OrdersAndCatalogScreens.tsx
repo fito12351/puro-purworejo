@@ -15,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CatalogProduct, MerchantOrder } from '../data/merchantData';
+import { SoftyPressable, SoftyPulseDot } from '../components/SoftyMotion';
 import { formatRp, merchantTheme as t } from '../theme';
 
 /* ============================================================================
@@ -90,19 +91,22 @@ export function DashboardOrdersScreen({
               <Ionicons name="storefront" size={20} color={t.colors.purple} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.storeName}>Warung Bu Siti</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                <Text style={styles.storeName}>PuroMitra Live</Text>
+                {storeOpen && <SoftyPulseDot color="#4ADE80" size={8} />}
+              </View>
               <Text style={styles.storeSub}>Purworejo Kota · Komisi 5%</Text>
             </View>
           </View>
 
           <View style={styles.headerActions}>
-            <Pressable style={styles.headerIconBtn} onPress={onOpenReports}>
+            <SoftyPressable style={styles.headerIconBtn} onPress={onOpenReports}>
               <Ionicons name="bar-chart-outline" size={19} color="#FFFFFF" />
-            </Pressable>
-            <Pressable style={styles.headerIconBtn} onPress={onOpenNotifications}>
+            </SoftyPressable>
+            <SoftyPressable style={styles.headerIconBtn} onPress={onOpenNotifications}>
               <Ionicons name="notifications-outline" size={19} color="#FFFFFF" />
               {unreadNotif > 0 && <View style={styles.notifDot} />}
-            </Pressable>
+            </SoftyPressable>
           </View>
         </View>
 

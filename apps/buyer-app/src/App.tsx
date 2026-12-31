@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -7,14 +8,23 @@ import {
   Text,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { io } from 'socket.io-client';
 import {
   createPuroApiClient,
+  type ApiAuthUserDto,
   type FulfillmentType,
   type PaymentMethod,
 } from '@puro/shared';
+import {
+  SoftyPopBadge,
+  SoftyPressable,
+  SoftyPulseDot,
+  SoftyScreenTransition,
+} from './components/SoftyMotion';
 import {
   INITIAL_NOTIFICATIONS,
   INITIAL_ORDER_HISTORY,
@@ -88,19 +98,119 @@ const DEFAULT_MERCHANT = MERCHANTS[0]!;
 const DEFAULT_ITEM_0 = MENU_ITEMS[0]!;
 const DEFAULT_ITEM_1 = MENU_ITEMS[1]!;
 
+const BUYER_TOKEN_KEY = 'puro_buyer_jwt_token';
+
 function BuyerAppShell() {
   const insets = useSafeAreaInsets();
+  const tokenRef = useRef<string | null>(null);
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
   const api = useMemo(
     () =>
       createPuroApiClient({
-        baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000',
+        baseUrl: apiUrl,
+        getToken: () => tokenRef.current,
       }),
-    [],
+    [apiUrl],
   );
-  const [route, setRoute] = useState<Route>('HOME');
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<ApiAuthUserDto | null>(null);
+  const [route, setRoute] = useState<Route>('LOGIN');
   const [returnRoute, setReturnRoute] = useState<Route>('HOME');
   const [searchInitCat, setSearchInitCat] = useState<string | undefined>(undefined);
   const [legalTab, setLegalTab] = useState<'PRIVACY' | 'TERMS' | 'DELETE'>('PRIVACY');
+
+  useEffect(() => {
+    void AsyncStorage.getItem(BUYER_TOKEN_KEY)
+      .then(async (saved) => {
+        if (!saved) return;
+        tokenRef.current = saved;
+        const me = await api.getMe();
+        setCurrentUser(me);
+        setWaVerified(me.phoneVerified);
+        setRoute('HOME');
+      })
+      .catch(() => {
+        tokenRef.current = null;
+        void AsyncStorage.removeItem(BUYER_TOKEN_KEY);
+      })
+      .finally(() => setAuthReady(true));
+  }, [api]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void api
+      .getOrders()
+      .then((liveOrders) => {
+        if (liveOrders.length > 0) {
+          setHistory(
+            liveOrders.map((o) => ({
+              id: o.id,
+              code: o.code,
+              dateLabel: new Date(o.createdAt).toLocaleDateString('id-ID'),
+              merchantId: o.merchantId ?? DEFAULT_MERCHANT.id,
+              merchantName: o.merchantName,
+              driverName: o.driverName ?? 'Menunggu Driver',
+              itemsSummary: o.itemsSummary,
+              totalRp: o.breakdown.grandTotalRp,
+              status: o.status === 'COMPLETED' ? 'COMPLETED' : 'ACTIVE',
+              rated: false,
+              imageUrl: DEFAULT_MERCHANT.coverUrl,
+            })),
+          );
+        }
+      })
+      .catch(() => {});
+
+    const socket = io(apiUrl, { transports: ['websocket', 'polling'] });
+    socket.on('order:status:changed', () => {
+      void api.getOrders().catch(() => {});
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [currentUser, api, apiUrl]);
+
+  const handleBuyerLogin = async (email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const session = await api.loginEmail(email, password);
+      tokenRef.current = session.accessToken;
+      await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
+      setCurrentUser(session.user);
+      setWaVerified(session.user.phoneVerified);
+      setRoute('HOME');
+    } catch (err) {
+      setAuthError((err as Error).message || 'Login gagal. Periksa email & kata sandi.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleBuyerRegister = async (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+  }) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const session = await api.register({ ...payload, role: 'BUYER' });
+      tokenRef.current = session.accessToken;
+      await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
+      setCurrentUser(session.user);
+      setWaVerified(session.user.phoneVerified);
+      setReturnRoute('HOME');
+      setRoute('WA_VERIFY');
+    } catch (err) {
+      setAuthError((err as Error).message || 'Pendaftaran gagal.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   const [addresses, setAddresses] = useState<SavedAddress[]>(SAVED_ADDRESSES);
   const [selectedAddress, setSelectedAddress] = useState<SavedAddress>(SAVED_ADDRESSES[0]!);
@@ -199,12 +309,23 @@ function BuyerAppShell() {
       .then((res) => {
         setActiveOrder((prev) => ({ ...prev, code: res.code }));
       })
-      .catch(() => {
-        // Fallback offline/sandbox tetap mulus tanpa error
+      .catch((err: Error) => {
+        Alert.alert('Info Server Puro', `Order gagal dikirim ke server: ${err.message}`);
       });
     setCart({});
     setRoute('TRACKING');
   };
+
+  if (!authReady) {
+    return (
+      <View style={[styles.root, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={{ fontWeight: '700', color: theme.colors.textSecondary }}>
+          Menghubungkan ke Puro Purworejo...
+        </Text>
+      </View>
+    );
+  }
 
   const showBottomTabs =
     route === 'HOME' || route === 'ORDERS' || route === 'SUPPORT' || route === 'PROFILE';
@@ -214,6 +335,7 @@ function BuyerAppShell() {
   return (
     <View style={styles.root}>
       <StatusBar style={statusBarStyle} />
+      <SoftyScreenTransition routeKey={route}>
 
       {/* 1. BERANDA */}
       {route === 'HOME' && (
@@ -488,19 +610,25 @@ function BuyerAppShell() {
 
       {route === 'LOGIN' && (
         <LoginScreen
-          onLoginSuccess={() => setRoute('PERM_GPS')}
-          onGoRegister={() => setRoute('REGISTER')}
-          onBack={() => setRoute('HOME')}
+          onLoginEmail={handleBuyerLogin}
+          onGoRegister={() => {
+            setAuthError(null);
+            setRoute('REGISTER');
+          }}
+          loading={authLoading}
+          error={authError}
         />
       )}
 
       {route === 'REGISTER' && (
         <RegisterScreen
-          onBack={() => setRoute('LOGIN')}
-          onRegisterSuccess={() => {
-            setReturnRoute('PERM_GPS');
-            setRoute('WA_VERIFY');
+          onBack={() => {
+            setAuthError(null);
+            setRoute('LOGIN');
           }}
+          onRegister={handleBuyerRegister}
+          loading={authLoading}
+          error={authError}
           onOpenLegal={() => {
             setLegalTab('TERMS');
             setRoute('LEGAL');
@@ -535,16 +663,18 @@ function BuyerAppShell() {
           onDone={() => setRoute('HOME')}
         />
       )}
+      </SoftyScreenTransition>
 
-      {/* Floating Emerald Bottom Cart Pill Bar on Beranda */}
+      {/* Floating Emerald Bottom Cart Pill Bar on Beranda (Tactile Spring Bounce) */}
       {route === 'HOME' && totalCartItems > 0 && (
-        <View
+        <SoftyPopBadge
+          triggerKey={totalCartItems}
           style={[
             styles.floatingCartWrap,
             { bottom: Math.max(insets.bottom, 10) + 68 },
           ]}
         >
-          <Pressable style={styles.floatingCart} onPress={() => setRoute('CHECKOUT')}>
+          <SoftyPressable style={styles.floatingCart} onPress={() => setRoute('CHECKOUT')}>
             <View style={styles.floatingCartLeft}>
               <View style={styles.cartQtyBadge}>
                 <Text style={styles.cartQtyText}>{totalCartItems}</Text>
@@ -553,9 +683,12 @@ function BuyerAppShell() {
                 {totalCartItems} item · {formatRp(totalCartRp)}
               </Text>
             </View>
-            <Text style={styles.floatingCartCta}>Lihat Keranjang →</Text>
-          </Pressable>
-        </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <SoftyPulseDot color="#F6C945" size={8} />
+              <Text style={styles.floatingCartCta}>Lihat Keranjang →</Text>
+            </View>
+          </SoftyPressable>
+        </SoftyPopBadge>
       )}
 
       {/* 4-Tab Bottom Navigation Bar — Stitch Beranda/Pesanan/Bantuan/Profil */}
@@ -571,9 +704,10 @@ function BuyerAppShell() {
           ).map(([key, label, activeIcon, idleIcon]) => {
             const active = route === key;
             return (
-              <Pressable
+              <SoftyPressable
                 key={key}
                 style={styles.tabItem}
+                scaleTo={0.92}
                 onPress={() => setRoute(key)}
               >
                 <Ionicons
@@ -584,7 +718,7 @@ function BuyerAppShell() {
                 <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
                   {label}
                 </Text>
-              </Pressable>
+              </SoftyPressable>
             );
           })}
         </View>

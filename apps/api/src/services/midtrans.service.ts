@@ -11,6 +11,24 @@ export interface MidtransWebhookPayload {
   fraud_status?: string;
 }
 
+export function isMidtransProduction(): boolean {
+  return process.env.MIDTRANS_IS_PRODUCTION === 'true';
+}
+
+export function getMidtransServerKey(): string {
+  return process.env.MIDTRANS_SERVER_KEY?.trim() || 'SB-Mid-server-dev';
+}
+
+export function signMidtransWebhookPayload(params: {
+  orderId: string;
+  statusCode: string;
+  grossAmount: string;
+  serverKey: string;
+}): string {
+  const raw = `${params.orderId}${params.statusCode}${params.grossAmount}${params.serverKey}`;
+  return createHash('sha512').update(raw).digest('hex');
+}
+
 /**
  * Verifikasi wajib SHA-512 Midtrans:
  * SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY)
@@ -20,8 +38,12 @@ export function verifyMidtransSignature(
   serverKey: string,
 ): boolean {
   if (!payload.signature_key || !serverKey) return false;
-  const raw = `${payload.order_id}${payload.status_code}${payload.gross_amount}${serverKey}`;
-  const expected = createHash('sha512').update(raw).digest('hex');
+  const expected = signMidtransWebhookPayload({
+    orderId: payload.order_id,
+    statusCode: payload.status_code,
+    grossAmount: payload.gross_amount,
+    serverKey,
+  });
 
   const a = Buffer.from(expected, 'utf8');
   const b = Buffer.from(payload.signature_key.toLowerCase(), 'utf8');
@@ -40,4 +62,67 @@ export function mapMidtransStatusToPaymentStatus(
   if (txStatus === 'expire') return 'EXPIRED';
   if (txStatus === 'deny' || txStatus === 'cancel') return 'FAILED';
   return 'PENDING';
+}
+
+/**
+ * Membuat transaksi Midtrans Snap asli saat MIDTRANS_SERVER_KEY aktif.
+ * Jika masih dalam mode Sandbox tanpa key real, mengembalikan token sandbox
+ * yang dapat diselesaikan via endpoint sandbox-pay (tetap melalui webhook SHA-512).
+ */
+export async function createMidtransSnapTransaction(params: {
+  orderCode: string;
+  grossAmountRp: number;
+  customerName: string;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
+}): Promise<{ snapToken: string; redirectUrl: string | null; isLiveMidtrans: boolean }> {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  const hasRealKey =
+    Boolean(serverKey) &&
+    serverKey !== 'SB-Mid-server-dev' &&
+    !serverKey!.includes('REPLACE');
+
+  if (!hasRealKey) {
+    return {
+      snapToken: `snap-sandbox-${params.orderCode}`,
+      redirectUrl: null,
+      isLiveMidtrans: false,
+    };
+  }
+
+  const endpoint = isMidtransProduction()
+    ? 'https://app.midtrans.com/snap/v1/transactions'
+    : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+
+  const auth = Buffer.from(`${serverKey}:`).toString('base64');
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Basic ${auth}`,
+    },
+    body: JSON.stringify({
+      transaction_details: {
+        order_id: params.orderCode,
+        gross_amount: Math.round(params.grossAmountRp),
+      },
+      customer_details: {
+        first_name: params.customerName,
+        email: params.customerEmail ?? 'pembeli@puro.id',
+        phone: params.customerPhone ?? '6281200000000',
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Midtrans Snap gagal (HTTP ${res.status})`);
+  }
+
+  const json = (await res.json()) as { token: string; redirect_url?: string };
+  return {
+    snapToken: json.token,
+    redirectUrl: json.redirect_url ?? null,
+    isLiveMidtrans: true,
+  };
 }

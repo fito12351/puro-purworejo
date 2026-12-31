@@ -11,6 +11,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import { SoftyPressable, SoftyPulseDot, SoftyRadarRings } from '../components/SoftyMotion';
 import { INITIAL_DRIVER_CHAT_MSGS, type DriverChatMsg } from '../data/driverData';
 import { driverTheme as t, formatRp } from '../theme';
 
@@ -64,21 +65,20 @@ export function RadarHomeScreen({
             <Text style={styles.vehicleSub}>Honda Beat · AA 4512 CL</Text>
           </View>
 
-          <Pressable
+          <SoftyPressable
             style={[
               styles.onlineToggleBtn,
               isOnline ? styles.onlineBtnOn : styles.onlineBtnOff,
             ]}
             onPress={onToggleOnline}
           >
-            <View
-              style={[
-                styles.onlineDot,
-                { backgroundColor: isOnline ? '#4ADE80' : '#94A3B8' },
-              ]}
-            />
+            {isOnline ? (
+              <SoftyPulseDot color="#4ADE80" size={9} />
+            ) : (
+              <View style={[styles.onlineDot, { backgroundColor: '#94A3B8' }]} />
+            )}
             <Text style={styles.onlineToggleText}>{isOnline ? 'ONLINE' : 'OFFLINE'}</Text>
-          </Pressable>
+          </SoftyPressable>
         </View>
       </View>
 
@@ -135,6 +135,20 @@ export function RadarHomeScreen({
             <Circle cx="0" cy="0" r="4" fill={t.colors.gold} />
           </G>
         </Svg>
+
+        {/* Live Animated Radar Pulse Overlay when ONLINE */}
+        {isOnline && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 66,
+              left: '16%',
+            }}
+          >
+            <SoftyRadarRings color="#F6C945" size={140} active={isOnline} />
+          </View>
+        )}
 
         {/* Top Floating GPS Status Pill */}
         <View style={styles.gpsFloatPill}>

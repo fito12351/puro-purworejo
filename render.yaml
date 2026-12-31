@@ -1,0 +1,42 @@
+# ============================================================================
+# Render Blueprint — Puro Production API (Free Tier Rp0, Tanpa Kartu Kredit)
+# Cara pakai: Render Dashboard -> New -> Blueprint -> pilih repo puro-purworejo
+# Nanti saat pindah ke VPS sendiri, tinggal pakai Dockerfile yang sama!
+# ============================================================================
+services:
+  - type: web
+    name: puro-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: AUTO_SEED
+        value: "true"
+      - key: MIDTRANS_IS_PRODUCTION
+        value: "false"
+      - key: KYC_PRIVATE_BUCKET
+        value: puro-private-kyc
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: MIDTRANS_SERVER_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: OSRM_BASE_URL
+        sync: false

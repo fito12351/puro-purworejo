@@ -12,6 +12,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SoftyFadeIn, SoftyPressable } from '../components/SoftyMotion';
 import { theme } from '../theme';
 
 /* ============================================================================
@@ -116,17 +117,21 @@ export function OnboardingScreen({
  * SCREEN 6: LOGIN / MASUK (Stitch Login.html)
  * ============================================================================ */
 export function LoginScreen({
-  onLoginSuccess,
+  onLoginEmail,
   onGoRegister,
   onBack,
+  loading,
+  error,
 }: {
-  onLoginSuccess: () => void;
+  onLoginEmail: (email: string, password: string) => Promise<void>;
   onGoRegister: () => void;
   onBack?: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const insets = useSafeAreaInsets();
-  const [email, setEmail] = useState('fito@puro.id');
-  const [password, setPassword] = useState('••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
 
   return (
@@ -139,95 +144,108 @@ export function LoginScreen({
       showsVerticalScrollIndicator={false}
     >
       {onBack && (
-        <Pressable style={styles.backCircle} onPress={onBack}>
+        <SoftyPressable style={styles.backCircle} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
-        </Pressable>
+        </SoftyPressable>
       )}
 
-      <View style={styles.authBrandBlock}>
-        <View style={styles.logoMarkLg}>
-          <Ionicons name="bag-handle" size={26} color="#FFFFFF" />
-        </View>
-        <Text style={styles.logoWordLg}>puro</Text>
-        <Text style={styles.authPillSub}>Super-App Lokal Purworejo</Text>
-      </View>
-
-      <View style={styles.authCard}>
-        <Text style={styles.authTitle}>Selamat datang di Puro</Text>
-        <Text style={styles.authDesc}>
-          Masuk untuk pesan kuliner, sembako UMKM, dan kirim barang cepat di Purworejo.
-        </Text>
-
-        {/* Primary 1-Click Google Sign-In (Rp0 Auth per AGENTS.md) */}
-        <Pressable style={styles.googleBtn} onPress={onLoginSuccess}>
-          <Ionicons name="logo-google" size={18} color={theme.colors.ink} />
-          <Text style={styles.googleBtnText}>Masuk dengan Google (1-Klik)</Text>
-        </Pressable>
-
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>atau</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Email</Text>
-          <View style={styles.inputBox}>
-            <Ionicons name="mail-outline" size={17} color={theme.colors.textMuted} />
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="nama@email.com"
-              placeholderTextColor={theme.colors.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              style={styles.inputText}
-            />
+      <SoftyFadeIn delay={20}>
+        <View style={styles.authBrandBlock}>
+          <View style={styles.logoMarkLg}>
+            <Ionicons name="bag-handle" size={26} color="#FFFFFF" />
           </View>
+          <Text style={styles.logoWordLg}>puro</Text>
+          <Text style={styles.authPillSub}>Super-App Lokal Purworejo · Production</Text>
         </View>
+      </SoftyFadeIn>
 
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.fieldLabel}>Kata Sandi</Text>
-            <Pressable
-              onPress={() =>
-                Alert.alert('Reset Sandi', 'Tautan atur ulang sandi dikirim via Email OTP.')
-              }
+      <SoftyFadeIn delay={90}>
+        <View style={styles.authCard}>
+          <Text style={styles.authTitle}>Selamat datang di Puro</Text>
+          <Text style={styles.authDesc}>
+            Masuk untuk pesan kuliner, sembako UMKM, dan kirim barang cepat di Purworejo.
+          </Text>
+
+          {error ? (
+            <View
+              style={{
+                backgroundColor: '#FFF1F2',
+                borderColor: '#E11D48',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 10,
+                marginBottom: 12,
+              }}
             >
-              <Text style={styles.linkGreen}>Lupa sandi?</Text>
-            </Pressable>
-          </View>
-          <View style={styles.inputBox}>
-            <Ionicons name="lock-closed-outline" size={17} color={theme.colors.textMuted} />
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPwd}
-              placeholder="Masukkan kata sandi"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.inputText}
-            />
-            <Pressable onPress={() => setShowPwd((v) => !v)}>
-              <Ionicons
-                name={showPwd ? 'eye-off-outline' : 'eye-outline'}
-                size={18}
-                color={theme.colors.textMuted}
+              <Text style={{ color: '#9F1239', fontSize: 12.5, fontWeight: '700' }}>{error}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Email</Text>
+            <View style={styles.inputBox}>
+              <Ionicons name="mail-outline" size={17} color={theme.colors.textMuted} />
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                placeholder="nama@email.com"
+                placeholderTextColor={theme.colors.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={styles.inputText}
               />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <View style={styles.labelRow}>
+              <Text style={styles.fieldLabel}>Kata Sandi</Text>
+              <Pressable
+                onPress={() =>
+                  Alert.alert('Reset Sandi', 'Hubungi CS Puro atau gunakan Email OTP untuk reset sandi.')
+                }
+              >
+                <Text style={styles.linkGreen}>Lupa sandi?</Text>
+              </Pressable>
+            </View>
+            <View style={styles.inputBox}>
+              <Ionicons name="lock-closed-outline" size={17} color={theme.colors.textMuted} />
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPwd}
+                placeholder="Masukkan kata sandi"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.inputText}
+              />
+              <Pressable onPress={() => setShowPwd((v) => !v)}>
+                <Ionicons
+                  name={showPwd ? 'eye-off-outline' : 'eye-outline'}
+                  size={18}
+                  color={theme.colors.textMuted}
+                />
+              </Pressable>
+            </View>
+          </View>
+
+          <SoftyPressable
+            style={[styles.primaryPillBtn, loading && { opacity: 0.7 }]}
+            disabled={loading}
+            onPress={() => void onLoginEmail(email.trim(), password)}
+          >
+            <Text style={styles.primaryPillText}>
+              {loading ? 'Menghubungkan ke Server...' : 'Masuk'}
+            </Text>
+          </SoftyPressable>
+
+          <View style={styles.bottomSwitchRow}>
+            <Text style={styles.bottomSwitchMuted}>Belum punya akun Puro?</Text>
+            <Pressable onPress={onGoRegister}>
+              <Text style={styles.linkGreen}>Daftar dengan Email</Text>
             </Pressable>
           </View>
         </View>
-
-        <Pressable style={styles.primaryPillBtn} onPress={onLoginSuccess}>
-          <Text style={styles.primaryPillText}>Masuk</Text>
-        </Pressable>
-
-        <View style={styles.bottomSwitchRow}>
-          <Text style={styles.bottomSwitchMuted}>Belum punya akun Puro?</Text>
-          <Pressable onPress={onGoRegister}>
-            <Text style={styles.linkGreen}>Daftar dengan Email</Text>
-          </Pressable>
-        </View>
-      </View>
+      </SoftyFadeIn>
     </ScrollView>
   );
 }
@@ -237,18 +255,27 @@ export function LoginScreen({
  * ============================================================================ */
 export function RegisterScreen({
   onBack,
-  onRegisterSuccess,
+  onRegister,
   onOpenLegal,
+  loading,
+  error,
 }: {
   onBack: () => void;
-  onRegisterSuccess: () => void;
+  onRegister: (payload: {
+    fullName: string;
+    email: string;
+    phone: string;
+    password: string;
+  }) => Promise<void>;
   onOpenLegal: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const insets = useSafeAreaInsets();
-  const [fullName, setFullName] = useState('Fito Pratama');
-  const [email, setEmail] = useState('fito@puro.id');
-  const [waNumber, setWaNumber] = useState('812-3456-7890');
-  const [password, setPassword] = useState('puro12345');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [waNumber, setWaNumber] = useState('');
+  const [password, setPassword] = useState('');
   const [agree, setAgree] = useState(true);
 
   return (
@@ -261,101 +288,127 @@ export function RegisterScreen({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.topInlineRow}>
-        <Pressable style={styles.backCircle} onPress={onBack}>
+        <SoftyPressable style={styles.backCircle} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
-        </Pressable>
+        </SoftyPressable>
         <Text style={styles.logoWord}>puro</Text>
         <View style={{ width: 38 }} />
       </View>
 
-      <View style={styles.authCard}>
-        <Text style={styles.authTitle}>Buat Akun Puro</Text>
-        <Text style={styles.authDesc}>
-          Daftar gratis untuk pesan kuliner UMKM, sembako, dan kirim paket se-Purworejo.
-        </Text>
-
-        <Pressable style={styles.googleBtn} onPress={onRegisterSuccess}>
-          <Ionicons name="logo-google" size={18} color={theme.colors.ink} />
-          <Text style={styles.googleBtnText}>Daftar Cepat dengan Google</Text>
-        </Pressable>
-
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>atau daftar dengan email</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Nama Lengkap</Text>
-          <View style={styles.inputBox}>
-            <TextInput value={fullName} onChangeText={setFullName} style={styles.inputText} />
-          </View>
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Alamat Email</Text>
-          <View style={styles.inputBox}>
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              style={styles.inputText}
-            />
-          </View>
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Nomor WhatsApp</Text>
-          <View style={styles.inputBox}>
-            <Text style={styles.prefixBadge}>+62</Text>
-            <TextInput
-              value={waNumber}
-              onChangeText={setWaNumber}
-              keyboardType="phone-pad"
-              style={styles.inputText}
-            />
-          </View>
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Kata Sandi</Text>
-          <View style={styles.inputBox}>
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              style={styles.inputText}
-            />
-          </View>
-        </View>
-
-        <Pressable style={styles.checkRow} onPress={() => setAgree((v) => !v)}>
-          <Ionicons
-            name={agree ? 'checkbox' : 'square-outline'}
-            size={20}
-            color={agree ? theme.colors.primaryDark : theme.colors.textMuted}
-          />
-          <Text style={styles.checkText}>
-            Saya setuju dengan{' '}
-            <Text style={styles.linkGreen} onPress={onOpenLegal}>
-              Syarat &amp; Ketentuan
-            </Text>{' '}
-            serta{' '}
-            <Text style={styles.linkGreen} onPress={onOpenLegal}>
-              Kebijakan Privasi
-            </Text>{' '}
-            Puro.
+      <SoftyFadeIn delay={50}>
+        <View style={styles.authCard}>
+          <Text style={styles.authTitle}>Buat Akun Puro</Text>
+          <Text style={styles.authDesc}>
+            Daftar gratis untuk pesan kuliner UMKM, sembako, dan kirim paket se-Purworejo.
           </Text>
-        </Pressable>
 
-        <Pressable
-          style={[styles.primaryPillBtn, !agree && { opacity: 0.5 }]}
-          disabled={!agree}
-          onPress={onRegisterSuccess}
+          {error ? (
+            <View
+              style={{
+                backgroundColor: '#FFF1F2',
+                borderColor: '#E11D48',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 10,
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ color: '#9F1239', fontSize: 12.5, fontWeight: '700' }}>{error}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Nama Lengkap</Text>
+            <View style={styles.inputBox}>
+              <TextInput
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="Nama lengkap kamu"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.inputText}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Alamat Email</Text>
+            <View style={styles.inputBox}>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                placeholder="nama@email.com"
+                placeholderTextColor={theme.colors.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={styles.inputText}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Nomor WhatsApp</Text>
+            <View style={styles.inputBox}>
+              <Text style={styles.prefixBadge}>+62</Text>
+              <TextInput
+                value={waNumber}
+                onChangeText={setWaNumber}
+                placeholder="812xxxxxxxx"
+                placeholderTextColor={theme.colors.textMuted}
+                keyboardType="phone-pad"
+                style={styles.inputText}
+              />
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Kata Sandi (min. 6 karakter)</Text>
+            <View style={styles.inputBox}>
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Minimal 6 karakter"
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={styles.inputText}
+              />
+            </View>
+          </View>
+
+          <Pressable style={styles.checkRow} onPress={() => setAgree((v) => !v)}>
+            <Ionicons
+              name={agree ? 'checkbox' : 'square-outline'}
+              size={20}
+              color={agree ? theme.colors.primaryDark : theme.colors.textMuted}
+            />
+            <Text style={styles.checkText}>
+              Saya setuju dengan{' '}
+              <Text style={styles.linkGreen} onPress={onOpenLegal}>
+                Syarat &amp; Ketentuan
+              </Text>{' '}
+              serta{' '}
+              <Text style={styles.linkGreen} onPress={onOpenLegal}>
+                Kebijakan Privasi
+              </Text>{' '}
+              Puro.
+            </Text>
+          </Pressable>
+
+          <SoftyPressable
+            style={[styles.primaryPillBtn, (!agree || loading) && { opacity: 0.5 }]}
+            disabled={!agree || loading}
+            onPress={() =>
+              void onRegister({
+                fullName: fullName.trim(),
+                email: email.trim(),
+                phone: waNumber.trim() ? `62${waNumber.replace(/^0+/, '').replace(/[^0-9]/g, '')}` : '',
+                password,
+              })
+            }
         >
-          <Text style={styles.primaryPillText}>Daftar Sekarang</Text>
-        </Pressable>
+          <Text style={styles.primaryPillText}>
+            {loading ? 'Mendaftarkan Akun...' : 'Daftar Sekarang'}
+          </Text>
+        </SoftyPressable>
 
         <View style={styles.bottomSwitchRow}>
           <Text style={styles.bottomSwitchMuted}>Sudah punya akun?</Text>
@@ -364,6 +417,7 @@ export function RegisterScreen({
           </Pressable>
         </View>
       </View>
+      </SoftyFadeIn>
     </ScrollView>
   );
 }

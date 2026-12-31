@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   CheckCircle2,
   Eye,
@@ -19,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { SystemConfig } from '@puro/shared';
+import { SOFTY_BOUNCE, SOFTY_SPRING } from '../SoftyMotion';
 import type { PromoCodeRow } from './sandboxAdminData';
 import type {
   AdminOperator,
@@ -740,13 +742,25 @@ export function AdminTeamModule({
 }
 
 /* ============================================================================
- * MODULE: LOGIN ADMIN PURO COMMAND (Stitch LoginAdmin.html)
+ * MODULE: LOGIN ADMIN PURO COMMAND (Production JWT Auth + Softy Motion)
  * ============================================================================ */
-export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
-  const [email, setEmail] = useState('rizky.ops@puro.id');
-  const [password, setPassword] = useState('••••••••••••');
-  const [otp2fa, setOtp2fa] = useState('482910');
+export function AdminLoginView({
+  onLogin,
+  loading,
+  error,
+}: {
+  onLogin: (email: string, password: string) => Promise<void>;
+  loading?: boolean;
+  error?: string | null;
+}) {
+  const [email, setEmail] = useState('admin@puro.id');
+  const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void onLogin(email.trim(), password);
+  };
 
   return (
     <div
@@ -759,35 +773,58 @@ export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
         padding: 20,
       }}
     >
-      <div
+      <motion.form
+        onSubmit={handleSubmit}
+        initial={{ opacity: 0, y: 24, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={SOFTY_SPRING}
         style={{
           width: '100%',
           maxWidth: 420,
           background: '#FFFFFF',
-          borderRadius: 20,
+          borderRadius: 22,
+          border: '2px solid #172620',
           padding: 28,
-          boxShadow: '0 24px 60px rgba(10, 20, 16, 0.35)',
+          boxShadow: '0 8px 0 #172620',
           display: 'grid',
           gap: 16,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <img
+          <motion.img
             src="/brand/icon-puro.png"
             alt="Puro Command"
-            width={44}
-            height={44}
-            style={{ borderRadius: 12, border: '1.5px solid #F5B82E' }}
+            width={46}
+            height={46}
+            whileHover={{ rotate: -8, scale: 1.06 }}
+            transition={SOFTY_BOUNCE}
+            style={{ borderRadius: 12, border: '2px solid #172620' }}
           />
           <div>
-            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 20, color: '#101828' }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: 21, color: '#101828' }}>
               Puro Command
             </div>
             <div style={{ fontSize: 12, color: '#667085', fontWeight: 600 }}>
-              Masuk ke Panel Operasional Purworejo
+              Login Operasional Production · Purworejo
             </div>
           </div>
         </div>
+
+        {error && (
+          <div
+            style={{
+              background: '#FFF1F2',
+              border: '1.5px solid #E11D48',
+              color: '#9F1239',
+              borderRadius: 12,
+              padding: '10px 12px',
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {error}
+          </div>
+        )}
 
         <label style={{ display: 'grid', gap: 5 }}>
           <span style={{ fontSize: 12.5, fontWeight: 700, color: '#344054' }}>Email Operasional</span>
@@ -795,7 +832,9 @@ export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             type="email"
-            style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #d0d5dd', fontSize: 14 }}
+            required
+            placeholder="admin@puro.id"
+            style={{ padding: '10px 12px', borderRadius: 10, border: '1.5px solid #172620', fontSize: 14 }}
           />
         </label>
 
@@ -806,11 +845,13 @@ export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               type={showPwd ? 'text' : 'password'}
+              required
+              placeholder="Masukkan kata sandi admin"
               style={{
                 width: '100%',
                 padding: '10px 38px 10px 12px',
                 borderRadius: 10,
-                border: '1px solid #d0d5dd',
+                border: '1.5px solid #172620',
                 fontSize: 14,
               }}
             />
@@ -832,33 +873,17 @@ export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
           </div>
         </label>
 
-        <label style={{ display: 'grid', gap: 5 }}>
-          <span style={{ fontSize: 12.5, fontWeight: 700, color: '#344054' }}>
-            Kode Keamanan 2FA (6 Digit)
-          </span>
-          <input
-            value={otp2fa}
-            onChange={(e) => setOtp2fa(e.target.value)}
-            maxLength={6}
-            style={{
-              padding: '10px 12px',
-              borderRadius: 10,
-              border: '1px solid #d0d5dd',
-              fontSize: 15,
-              fontWeight: 800,
-              letterSpacing: 4,
-            }}
-          />
-        </label>
-
-        <button
-          type="button"
-          className="admin-btn admin-btn-green"
-          style={{ width: '100%', padding: '12px 16px', fontSize: 14.5 }}
-          onClick={onLogin}
+        <motion.button
+          type="submit"
+          disabled={loading}
+          whileHover={{ y: -2 }}
+          whileTap={{ y: 2, scale: 0.98 }}
+          transition={SOFTY_BOUNCE}
+          className="softy-btn softy-btn-primary"
+          style={{ width: '100%', padding: '12px 16px', fontSize: 14.5, opacity: loading ? 0.7 : 1 }}
         >
-          <Lock size={16} /> Masuk Dashboard
-        </button>
+          <Lock size={16} /> {loading ? 'Menghubungkan ke Server Puro...' : 'Masuk Dashboard Live'}
+        </motion.button>
 
         <div
           style={{
@@ -870,9 +895,9 @@ export function AdminLoginView({ onLogin }: { onLogin: () => void }) {
             color: '#667085',
           }}
         >
-          <ShieldCheck size={14} color="#168A52" /> Akses khusus tim operasional internal Puro
+          <ShieldCheck size={14} color="#168A52" /> JWT Terenkripsi · PostgreSQL Production API
         </div>
-      </div>
+      </motion.form>
     </div>
   );
 }

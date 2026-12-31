@@ -12,6 +12,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EMERGENCY_REASONS, type TripRecord } from '../data/driverData';
+import { SoftyFadeIn, SoftyPressable } from '../components/SoftyMotion';
 import { driverTheme as t, formatRp } from '../theme';
 
 /* ============================================================================
@@ -129,15 +130,19 @@ export function AppPermissionsScreen({ onBack }: { onBack: () => void }) {
  * SCREEN 10: LOGIN DRIVER (Stitch LoginDriver.html)
  * ============================================================================ */
 export function LoginDriverScreen({
-  onLoginSuccess,
+  onLoginEmail,
   onOpenRegister,
+  loading,
+  error,
 }: {
-  onLoginSuccess: () => void;
+  onLoginEmail: (email: string, password: string) => Promise<void>;
   onOpenRegister: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const insets = useSafeAreaInsets();
-  const [phone, setPhone] = useState('813-2944-1022');
-  const [otp, setOtp] = useState('482910');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={{ paddingBottom: 32 }}>
@@ -149,7 +154,7 @@ export function LoginDriverScreen({
             </View>
             <View>
               <Text style={styles.brandTitle}>PuroDriver</Text>
-              <Text style={styles.brandSub}>Mitra Kurir Purworejo</Text>
+              <Text style={styles.brandSub}>Mitra Kurir Purworejo · Production</Text>
             </View>
           </View>
           <View style={styles.goldTag}>
@@ -158,52 +163,69 @@ export function LoginDriverScreen({
         </View>
         <Text style={styles.darkHeroTitle}>Masuk ke Akun Driver</Text>
         <Text style={styles.darkHeroSub}>
-          Login 1-klik Google atau verifikasi WhatsApp terdaftar tanpa biaya SMS OTP.
+          Masuk dengan akun driver terdaftar untuk mengaktifkan radar pengantaran Purworejo.
         </Text>
       </View>
 
-      <View style={styles.padBody}>
+      <SoftyFadeIn delay={70} style={styles.padBody}>
         <View style={styles.card}>
-          <Pressable style={styles.googleBtn} onPress={onLoginSuccess}>
-            <Ionicons name="logo-google" size={18} color={t.colors.forestInk} />
-            <Text style={styles.googleBtnText}>Masuk Cepat dengan Google</Text>
-          </Pressable>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Nomor HP / WhatsApp</Text>
-            <View style={styles.phoneInputBox}>
-              <Text style={styles.prefix}>+62</Text>
-              <TextInput
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                style={styles.inputFlex}
-              />
+          {error ? (
+            <View
+              style={{
+                backgroundColor: '#FFF1F2',
+                borderColor: '#E11D48',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 10,
+                marginBottom: 12,
+              }}
+            >
+              <Text style={{ color: '#9F1239', fontSize: 12.5, fontWeight: '700' }}>{error}</Text>
             </View>
-          </View>
+          ) : null}
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Kode Verifikasi WA (Rp0)</Text>
+            <Text style={styles.fieldLabel}>Email Driver</Text>
             <TextInput
-              value={otp}
-              onChangeText={setOtp}
-              keyboardType="number-pad"
-              maxLength={6}
+              value={email}
+              onChangeText={setEmail}
+              placeholder="driver@email.com"
+              placeholderTextColor={t.colors.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
               style={styles.fieldInput}
             />
           </View>
 
-          <Pressable style={styles.emeraldFullBtn} onPress={onLoginSuccess}>
-            <Text style={styles.whiteBtnText}>Masuk &amp; Verifikasi</Text>
-          </Pressable>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Kata Sandi</Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Masukkan kata sandi"
+              placeholderTextColor={t.colors.textMuted}
+              secureTextEntry
+              style={styles.fieldInput}
+            />
+          </View>
 
-          <Pressable style={styles.registerCardBtn} onPress={onOpenRegister}>
+          <SoftyPressable
+            style={[styles.emeraldFullBtn, loading && { opacity: 0.7 }]}
+            disabled={loading}
+            onPress={() => void onLoginEmail(email.trim(), password)}
+          >
+            <Text style={styles.whiteBtnText}>
+              {loading ? 'Menghubungkan Server...' : 'Masuk Radar Driver'}
+            </Text>
+          </SoftyPressable>
+
+          <SoftyPressable style={styles.registerCardBtn} onPress={onOpenRegister}>
             <Ionicons name="person-add-outline" size={18} color={t.colors.emeraldDark} />
             <Text style={styles.registerCardText}>Daftar Jadi Mitra Baru</Text>
             <Ionicons name="chevron-forward" size={17} color={t.colors.textMuted} />
-          </Pressable>
+          </SoftyPressable>
         </View>
-      </View>
+      </SoftyFadeIn>
     </ScrollView>
   );
 }

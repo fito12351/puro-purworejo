@@ -11,6 +11,11 @@ on:
         options:
           - release
           - debug
+      api_url:
+        description: 'Override EXPO_PUBLIC_API_URL (kosongkan untuk memakai GitHub Variable EXPO_PUBLIC_API_URL)'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -72,6 +77,8 @@ jobs:
 
       - name: Expo Prebuild Android (${{ matrix.label }})
         working-directory: ${{ matrix.app_dir }}
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://puro-api.onrender.com' }}
         run: npx expo prebuild --platform android --non-interactive --no-install
 
       - name: Configure Release Signing Fallback (Sandbox APK)
@@ -87,6 +94,7 @@ jobs:
         working-directory: ${{ matrix.app_dir }}/android
         env:
           ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url || vars.EXPO_PUBLIC_API_URL || 'https://puro-api.onrender.com' }}
         run: |
           chmod +x ./gradlew
           if [ "${{ inputs.build_type }}" = "debug" ]; then

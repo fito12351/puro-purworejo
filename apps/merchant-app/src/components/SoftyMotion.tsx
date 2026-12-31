@@ -1,0 +1,237 @@
+import React, { useEffect, useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  Pressable,
+  type PressableProps,
+  type StyleProp,
+  View,
+  type ViewStyle,
+} from 'react-native';
+
+export function SoftyScreenTransition({
+  routeKey,
+  children,
+  style,
+}: {
+  routeKey: string;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(14)).current;
+
+  useEffect(() => {
+    opacity.setValue(0);
+    translateY.setValue(14);
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        tension: 120,
+        friction: 14,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [routeKey, opacity, translateY]);
+
+  return (
+    <Animated.View style={[{ flex: 1, opacity, transform: [{ translateY }] }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+export function SoftyFadeIn({
+  children,
+  delay = 0,
+  slideY = 16,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  slideY?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(slideY)).current;
+
+  useEffect(() => {
+    const anim = Animated.sequence([
+      Animated.delay(delay),
+      Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 260,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.spring(translateY, {
+          toValue: 0,
+          tension: 110,
+          friction: 13,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [delay, opacity, translateY]);
+
+  return (
+    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+export function SoftyPressable({
+  children,
+  style,
+  scaleTo = 0.96,
+  pressOffsetY = 2,
+  onPressIn,
+  onPressOut,
+  ...rest
+}: PressableProps & {
+  style?: StyleProp<ViewStyle>;
+  scaleTo?: number;
+  pressOffsetY?: number;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
+
+  return (
+    <Animated.View style={{ transform: [{ scale }, { translateY }] }}>
+      <Pressable
+        {...rest}
+        style={style}
+        onPressIn={(e) => {
+          Animated.parallel([
+            Animated.spring(scale, { toValue: scaleTo, tension: 260, friction: 14, useNativeDriver: true }),
+            Animated.spring(translateY, { toValue: pressOffsetY, tension: 260, friction: 14, useNativeDriver: true }),
+          ]).start();
+          onPressIn?.(e);
+        }}
+        onPressOut={(e) => {
+          Animated.parallel([
+            Animated.spring(scale, { toValue: 1, tension: 220, friction: 11, useNativeDriver: true }),
+            Animated.spring(translateY, { toValue: 0, tension: 220, friction: 11, useNativeDriver: true }),
+          ]).start();
+          onPressOut?.(e);
+        }}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function SoftyPopBadge({
+  triggerKey,
+  children,
+  style,
+}: {
+  triggerKey: string | number;
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    scale.setValue(0.84);
+    Animated.spring(scale, { toValue: 1, tension: 220, friction: 8, useNativeDriver: true }).start();
+  }, [triggerKey, scale]);
+
+  return (
+    <Animated.View style={[{ transform: [{ scale }] }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+export function SoftyPulseDot({ color = '#6D3BB3', size = 10 }: { color?: string; size?: number }) {
+  const ringScale = useRef(new Animated.Value(1)).current;
+  const ringOpacity = useRef(new Animated.Value(0.75)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.parallel([
+        Animated.timing(ringScale, { toValue: 2.3, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(ringOpacity, { toValue: 0, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [ringScale, ringOpacity]);
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          opacity: ringOpacity,
+          transform: [{ scale: ringScale }],
+        }}
+      />
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          borderWidth: 1.5,
+          borderColor: '#172620',
+        }}
+      />
+    </View>
+  );
+}
+
+export function SoftyShimmerCard({
+  height = 84,
+  borderRadius = 18,
+  style,
+}: {
+  height?: number;
+  borderRadius?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 0.92, duration: 750, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 750, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <Animated.View
+      style={[
+        {
+          height,
+          borderRadius,
+          backgroundColor: '#EDE6F9',
+          borderWidth: 1.5,
+          borderColor: '#D6C6F2',
+          opacity: pulse,
+        },
+        style,
+      ]}
+    />
+  );
+}

@@ -1,9 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { createPuroApiClient } from '@puro/shared';
+import { createPuroApiClient, type ApiAuthUserDto } from '@puro/shared';
+import {
+  SoftyPopBadge,
+  SoftyPressable,
+  SoftyScreenTransition,
+} from './components/SoftyMotion';
 import {
   INITIAL_CATALOG,
   INITIAL_LEDGER,
@@ -54,44 +60,164 @@ type Route =
   | 'REGISTER'
   | 'VERIFY_STATUS';
 
+const MERCHANT_TOKEN_KEY = 'puro_merchant_jwt_token';
+
 function MerchantAppShell() {
   const insets = useSafeAreaInsets();
+  const tokenRef = useRef<string | null>(null);
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
   const api = useMemo(
     () =>
       createPuroApiClient({
-        baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000',
+        baseUrl: apiUrl,
+        getToken: () => tokenRef.current,
       }),
-    [],
+    [apiUrl],
   );
-  const [route, setRoute] = useState<Route>('ORDERS');
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<ApiAuthUserDto | null>(null);
+  const [route, setRoute] = useState<Route>('LOGIN');
   const [chatMode, setChatMode] = useState<'BUYER' | 'CS'>('BUYER');
   const [storeOpen, setStoreOpen] = useState(true);
 
-  const [orders, setOrders] = useState<MerchantOrder[]>(INITIAL_MERCHANT_ORDERS);
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(INITIAL_MERCHANT_ORDERS[1]!.id);
-  const [catalog, setCatalog] = useState<CatalogProduct[]>(INITIAL_CATALOG);
-  const [ledger, setLedger] = useState<MerchantLedgerRow[]>(INITIAL_LEDGER);
+  const [orders, setOrders] = useState<MerchantOrder[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
+  const [catalog, setCatalog] = useState<CatalogProduct[]>([]);
+  const [ledger, setLedger] = useState<MerchantLedgerRow[]>([]);
   const [notifications, setNotifications] = useState<MerchantNotification[]>(INITIAL_NOTIFICATIONS);
   const [schedule, setSchedule] = useState<DaySchedule[]>(INITIAL_OPERATIONAL_HOURS);
 
-  const [pendingRp, setPendingRp] = useState(158000);
-  const [availableRp, setAvailableRp] = useState(285000);
+  const [pendingRp, setPendingRp] = useState(0);
+  const [availableRp, setAvailableRp] = useState(0);
+
+  const syncMerchantLive = useCallback(async () => {
+    try {
+      const [profile, liveOrders, liveProducts, walletRes] = await Promise.all([
+        api.getMerchantProfile(),
+        api.getMerchantOrders(),
+        api.getMerchantProducts(),
+        api.getMerchantWallet(),
+      ]);
+      setStoreOpen(profile.isOpen);
+      setPendingRp(walletRes.wallet.pendingBalanceRp);
+      setAvailableRp(walletRes.wallet.availableBalanceRp);
+      setLedger(
+        walletRes.entries.map((e) => ({
+          id: e.id,
+          title: e.description,
+          subtitle: new Date(e.createdAt).toLocaleString('id-ID'),
+          amountRp: e.direction === 'CREDIT' ? e.amountRp : -e.amountRp,
+          bucket: e.bucket === 'PENDING' ? 'PENDING' : e.entryType.includes('WITHDRAW') ? 'WITHDRAW' : 'AVAILABLE',
+          badge: e.bucket,
+        })),
+      );
+      setCatalog(
+        liveProducts.map((p) => ({
+          id: p.id,
+          name: p.name,
+          category:
+            p.category === 'Minuman Khas' || p.category === 'Bundling' || p.category === 'Camilan'
+              ? p.category
+              : 'Makanan Berat',
+          description: p.description || 'Menu UMKM lokal Purworejo',
+          priceRp: p.priceRp,
+          available: p.available,
+          selfPickupEnabled: true,
+          soldToday: p.soldToday,
+          imageUrl: p.imageUrl ?? INITIAL_CATALOG[0]!.imageUrl,
+        })),
+      );
+      setOrders(
+        liveOrders.map((o) => {
+          const initials = o.buyerName
+            .split(' ')
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() ?? '')
+            .join('');
+          return {
+            id: o.id,
+            code: o.code,
+            customer: o.buyerName,
+            customerInitials: initials || 'PB',
+            fulfillment: o.fulfillmentType,
+            payment: o.paymentMethod === 'COD' ? 'COD' : 'QRIS',
+            status: o.status,
+            time: new Date(o.createdAt).toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            itemsSummary: o.itemsSummary,
+            grossRp: o.breakdown.itemsSubtotalRp,
+            commissionRp: o.breakdown.merchantCommissionRp,
+            netRp: o.breakdown.merchantNetEarningRp,
+            pickupPin: o.pickupPin ?? undefined,
+            driverName: o.driverName,
+          };
+        }),
+      );
+    } catch {
+      // Keep current state on transient network drop
+    }
+  }, [api]);
 
   useEffect(() => {
-    void api
-      .getMerchantWallet('m-1')
-      .then((res) => {
-        setPendingRp(res.wallet.pendingBalanceRp);
-        setAvailableRp(res.wallet.availableBalanceRp);
+    void AsyncStorage.getItem(MERCHANT_TOKEN_KEY)
+      .then(async (saved) => {
+        if (!saved) return;
+        tokenRef.current = saved;
+        const me = await api.getMe();
+        setCurrentUser(me);
+        setRoute('ORDERS');
       })
       .catch(() => {
-        // Offline sandbox fallback
-      });
+        tokenRef.current = null;
+        void AsyncStorage.removeItem(MERCHANT_TOKEN_KEY);
+      })
+      .finally(() => setAuthReady(true));
   }, [api]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void syncMerchantLive();
+  }, [currentUser, syncMerchantLive]);
+
+  const handleMerchantLogin = async (email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const session = await api.loginEmail(email, password);
+      if (!session.user.roles.includes('MERCHANT') && !session.user.roles.includes('ADMIN')) {
+        setAuthError('Akun ini belum terdaftar sebagai Mitra UMKM.');
+        return;
+      }
+      tokenRef.current = session.accessToken;
+      await AsyncStorage.setItem(MERCHANT_TOKEN_KEY, session.accessToken);
+      setCurrentUser(session.user);
+      setRoute('ORDERS');
+    } catch (err) {
+      setAuthError((err as Error).message || 'Login Mitra gagal.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <View style={[styles.root, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+        <ActivityIndicator size="large" color={t.colors.purple} />
+        <Text style={{ fontWeight: '700', color: t.colors.textMuted }}>
+          Menghubungkan ke PuroMitra...
+        </Text>
+      </View>
+    );
+  }
 
   const incomingCount = orders.filter((o) => o.status === 'WAITING_MERCHANT').length;
   const unreadNotif = notifications.filter((n) => n.unread).length;
-  const selectedOrder = orders.find((o) => o.id === selectedOrderId) ?? orders[0]!;
+  const selectedOrder = orders.find((o) => o.id === selectedOrderId) ?? orders[0] ?? INITIAL_MERCHANT_ORDERS[0]!;
 
   const showBottomTabs =
     route === 'ORDERS' || route === 'CATALOG' || route === 'WALLET' || route === 'SUPPORT';
@@ -99,6 +225,7 @@ function MerchantAppShell() {
   return (
     <View style={styles.root}>
       <StatusBar style={route === 'ORDERS' || route === 'LOGIN' ? 'light' : 'dark'} />
+      <SoftyScreenTransition routeKey={route}>
 
       {route === 'ORDERS' && (
         <DashboardOrdersScreen
@@ -292,9 +419,11 @@ function MerchantAppShell() {
 
       {route === 'LOGIN' && (
         <LoginMitraScreen
-          onLoginSuccess={() => setRoute('ORDERS')}
+          onLoginEmail={handleMerchantLogin}
           onOpenRegister={() => setRoute('REGISTER')}
           onOpenSupport={() => setRoute('SUPPORT')}
+          loading={authLoading}
+          error={authError}
         />
       )}
 
@@ -308,8 +437,9 @@ function MerchantAppShell() {
       {route === 'VERIFY_STATUS' && (
         <VerificationStatusScreen onEnterDashboard={() => setRoute('ORDERS')} />
       )}
+      </SoftyScreenTransition>
 
-      {/* 4-Tab Bottom Navigation Bar — Stitch PuroMitra */}
+      {/* 4-Tab Bottom Navigation Bar — Stitch PuroMitra (Softy Tactile) */}
       {showBottomTabs && (
         <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           {(
@@ -322,7 +452,7 @@ function MerchantAppShell() {
           ).map(([key, label, activeIcon, idleIcon, badge]) => {
             const active = route === key;
             return (
-              <Pressable key={key} style={styles.tabItem} onPress={() => setRoute(key)}>
+              <SoftyPressable key={key} style={styles.tabItem} scaleTo={0.92} onPress={() => setRoute(key)}>
                 <View style={{ position: 'relative' }}>
                   <Ionicons
                     name={active ? activeIcon : idleIcon}
@@ -330,13 +460,13 @@ function MerchantAppShell() {
                     color={active ? t.colors.purple : t.colors.textMuted}
                   />
                   {badge > 0 && (
-                    <View style={styles.tabBadge}>
+                    <SoftyPopBadge triggerKey={badge} style={styles.tabBadge}>
                       <Text style={styles.tabBadgeText}>{badge}</Text>
-                    </View>
+                    </SoftyPopBadge>
                   )}
                 </View>
                 <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
-              </Pressable>
+              </SoftyPressable>
             );
           })}
         </View>

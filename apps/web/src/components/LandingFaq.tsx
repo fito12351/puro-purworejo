@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Minus, Plus } from 'lucide-react';
+import { SOFTY_BOUNCE } from './SoftyMotion';
 
 const FAQ_ITEMS = [
   {
@@ -34,7 +36,12 @@ export function LandingFaq() {
       {FAQ_ITEMS.map((item, idx) => {
         const isOpen = openIndex === idx;
         return (
-          <div key={item.q} className="faq-item">
+          <motion.div
+            key={item.q}
+            className="faq-item"
+            layout
+            transition={{ duration: 0.24 }}
+          >
             <button
               type="button"
               className="faq-trigger"
@@ -42,7 +49,9 @@ export function LandingFaq() {
               aria-expanded={isOpen}
             >
               <span>{item.q}</span>
-              <span
+              <motion.span
+                animate={{ rotate: isOpen ? 180 : 0 }}
+                transition={SOFTY_BOUNCE}
                 style={{
                   width: 30,
                   height: 30,
@@ -57,14 +66,25 @@ export function LandingFaq() {
                 }}
               >
                 {isOpen ? <Minus size={16} /> : <Plus size={16} />}
-              </span>
+              </motion.span>
             </button>
-            {isOpen && (
-              <p style={{ margin: '10px 0 0', color: 'var(--puro-muted)', fontSize: 15 }}>
-                {item.a}
-              </p>
-            )}
-          </div>
+            <AnimatePresence initial={false}>
+              {isOpen && (
+                <motion.div
+                  key="content"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ overflow: 'hidden' }}
+                >
+                  <p style={{ margin: '10px 0 0', color: 'var(--puro-muted)', fontSize: 15 }}>
+                    {item.a}
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
         );
       })}
     </div>

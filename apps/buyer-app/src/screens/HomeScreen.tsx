@@ -20,6 +20,7 @@ import {
   type PromoSlide,
   type SavedAddress,
 } from '../data/sandboxData';
+import { SoftyFadeIn, SoftyPressable, SoftyPulseDot } from '../components/SoftyMotion';
 import { theme } from '../theme';
 
 interface Props {
@@ -94,30 +95,35 @@ export function HomeScreen({
       >
         <View style={styles.topRow}>
           <View style={styles.brandCol}>
-            <Text style={styles.wordmark}>puro</Text>
-            <Pressable style={styles.addressBtn} onPress={onOpenAddressModal}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.wordmark}>puro</Text>
+              <SoftyPulseDot color="#F6C945" size={8} />
+            </View>
+            <SoftyPressable style={styles.addressBtn} onPress={onOpenAddressModal}>
               <Ionicons name="location" size={15} color={theme.colors.accent} />
               <Text style={styles.addressText} numberOfLines={1}>
                 {selectedAddress.label} · {selectedAddress.district}
               </Text>
               <Ionicons name="chevron-down" size={15} color="#FFFFFF" />
-            </Pressable>
+            </SoftyPressable>
           </View>
 
-          <Pressable
+          <SoftyPressable
             style={styles.bellBtn}
             onPress={onOpenNotifications}
             accessibilityLabel="Notifikasi"
           >
             <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
             {unreadNotifications > 0 && <View style={styles.bellDot} />}
-          </Pressable>
+          </SoftyPressable>
         </View>
 
-        <Text style={styles.heroHeadline}>Mau pesan apa hari ini?</Text>
+        <SoftyFadeIn delay={40}>
+          <Text style={styles.heroHeadline}>Mau pesan apa hari ini?</Text>
+        </SoftyFadeIn>
 
         {/* Integrated White Pill Search Bar */}
-        <Pressable style={styles.searchBar} onPress={() => onOpenSearch()}>
+        <SoftyPressable style={styles.searchBar} onPress={() => onOpenSearch()}>
           <Ionicons name="search" size={19} color={theme.colors.textMuted} />
           <Text style={styles.searchPlaceholder} numberOfLines={1}>
             Cari &quot;dawet ireng&quot;, &quot;sate&quot;, &quot;clorot&quot;...
@@ -125,7 +131,7 @@ export function HomeScreen({
           <View style={styles.filterIconPill}>
             <Ionicons name="options-outline" size={17} color={theme.colors.primaryDark} />
           </View>
-        </Pressable>
+        </SoftyPressable>
       </LinearGradient>
 
       <View style={styles.body}>

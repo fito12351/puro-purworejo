@@ -5,7 +5,49 @@ import {
   ServiceTypeEnum,
   TicketCategoryEnum,
   TicketPriorityEnum,
+  UserRoleEnum,
 } from './enums';
+
+export const LoginEmailSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(6).max(128),
+});
+
+export const RegisterSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(6).max(128),
+  fullName: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(9).max(20).optional(),
+  role: UserRoleEnum.default('BUYER'),
+  merchantName: z.string().trim().min(2).max(120).optional(),
+  merchantAddress: z.string().trim().min(5).max(300).optional(),
+  vehicleBrand: z.string().trim().min(2).max(80).optional(),
+  vehiclePlate: z.string().trim().min(4).max(20).optional(),
+  vehicleColor: z.string().trim().min(2).max(40).optional(),
+});
+
+export const GoogleAuthSchema = z.object({
+  idToken: z.string().min(10).optional(),
+  email: z.string().trim().email().optional(),
+  fullName: z.string().trim().min(2).max(100).optional(),
+  role: UserRoleEnum.default('BUYER'),
+});
+
+export const CreateProductSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  categoryName: z.string().trim().min(2).max(60).default('Makanan Berat'),
+  description: z.string().trim().max(500).optional(),
+  priceRp: z.number().int().min(500).max(50_000_000),
+  imageUrl: z.string().url().optional(),
+});
+
+export const UpdateProductSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  categoryName: z.string().trim().min(2).max(60).optional(),
+  description: z.string().trim().max(500).optional(),
+  priceRp: z.number().int().min(500).max(50_000_000).optional(),
+  isAvailable: z.boolean().optional(),
+});
 
 export const CoordinateSchema = z.object({
   lat: z.number().min(-90).max(90),

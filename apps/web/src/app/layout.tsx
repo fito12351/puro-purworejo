@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Baloo_2, Nunito } from 'next/font/google';
+import { SoftyMotionProvider } from '@/components/SoftyMotion';
 import './globals.css';
 
 const baloo = Baloo_2({
@@ -23,7 +24,9 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" className={`${baloo.variable} ${nunito.variable}`}>
-      <body>{children}</body>
+      <body>
+        <SoftyMotionProvider>{children}</SoftyMotionProvider>
+      </body>
     </html>
   );
 }

@@ -5,12 +5,85 @@ import type {
   PaymentMethod,
   ServiceType,
   SystemConfig,
+  TicketCategory,
+  TicketPriority,
+  UserRole,
 } from './index';
 
 export interface ApiEnvelope<T> {
   success: boolean;
   data?: T;
-  error?: { code: string; message?: string };
+  error?: { code: string; message?: string; details?: unknown };
+}
+
+export interface ApiAuthUserDto {
+  id: string;
+  email: string | null;
+  fullName: string;
+  phone: string | null;
+  phoneVerified: boolean;
+  roles: UserRole[];
+  isReviewerDemo?: boolean;
+  merchantId?: string | null;
+  driverId?: string | null;
+}
+
+export interface ApiAuthSessionDto {
+  accessToken: string;
+  user: ApiAuthUserDto;
+}
+
+export interface ApiMerchantDto {
+  id: string;
+  name: string;
+  owner?: string;
+  service: ServiceType;
+  category: string;
+  tagline: string;
+  address: string;
+  district: string;
+  lat: number;
+  lng: number;
+  rating: number;
+  reviewCount: number;
+  isOpen: boolean;
+  selfPickup: boolean;
+  openHours: string;
+  verificationStatus?: string;
+  bankCode?: string;
+  bankAccountNumber?: string;
+  bankAccountName?: string;
+}
+
+export interface ApiProductDto {
+  id: string;
+  merchantId: string;
+  name: string;
+  category: string;
+  description: string;
+  priceRp: number;
+  available: boolean;
+  soldToday: number;
+  imageUrl?: string | null;
+}
+
+export interface ApiDriverDto {
+  id: string;
+  name: string;
+  plate: string;
+  vehicle: string;
+  phone: string;
+  district: string;
+  lat: number;
+  lng: number;
+  isOnline: boolean;
+  isBusy: boolean;
+  rating: number;
+  tripsToday: number;
+  verificationStatus?: string;
+  bankCode?: string;
+  bankAccountNumber?: string;
+  bankAccountName?: string;
 }
 
 export interface ApiOrderDto {
@@ -24,14 +97,16 @@ export interface ApiOrderDto {
   serviceType: ServiceType;
   fulfillmentType: FulfillmentType;
   paymentMethod: PaymentMethod;
-  paymentStatus: 'PENDING' | 'PAID' | 'COD_DUE' | 'REFUNDED';
+  paymentStatus: 'PENDING' | 'PAID' | 'COD_DUE' | 'REFUNDED' | 'EXPIRED' | 'FAILED';
   status: OrderStatus;
   itemsSummary: string;
   pickupAddress: string;
   dropoffAddress: string;
   distanceMeters: number;
   breakdown: OrderPricingBreakdown;
-  pickupPin?: string;
+  pickupPin?: string | null;
+  midtransSnapToken?: string | null;
+  midtransRedirectUrl?: string | null;
   createdAt: string;
 }
 
@@ -52,6 +127,93 @@ export interface ApiWalletLedgerDto {
   balanceAfterRp: number;
   description: string;
   createdAt: string;
+}
+
+export interface ApiChatMessageDto {
+  id: string;
+  orderId: string;
+  senderRole: 'BUYER' | 'MERCHANT' | 'DRIVER' | 'ADMIN';
+  senderName: string;
+  body: string;
+  imageUrl?: string | null;
+  createdAt: string;
+}
+
+export interface ApiSupportTicketDto {
+  id: string;
+  code: string;
+  role: string;
+  orderId?: string | null;
+  orderCode?: string | null;
+  category: TicketCategory;
+  priority: TicketPriority;
+  subject: string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
+  messages: Array<{ id: string; from: 'USER' | 'CS'; text: string; time: string }>;
+  createdAt: string;
+}
+
+export interface ApiGeofenceZoneDto {
+  id?: string;
+  code: string;
+  name: string;
+  wave: number;
+  active: boolean;
+}
+
+export interface ApiKycApplicantDto {
+  id: string;
+  role: 'UMKM' | 'Driver';
+  name: string;
+  district: string;
+  docs: string;
+  nik: string;
+  plateOrStore: string;
+  bank: string;
+  submittedAt: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejectReason?: string | null;
+}
+
+export interface ApiSettlementBatchDto {
+  id: string;
+  batchCode: string;
+  midtransPayoutRef?: string | null;
+  totalGrossRp: number;
+  totalNetReceivedRp: number;
+  status: 'DRAFT' | 'CONFIRMED' | 'RELEASED';
+  createdAt: string;
+  releasedAt?: string | null;
+}
+
+export interface ApiWithdrawRowDto {
+  id: string;
+  code: string;
+  walletId: string;
+  ownerName: string;
+  role: 'UMKM' | 'Driver';
+  bank: string;
+  amountRp: number;
+  status: 'REQUESTED' | 'PROCESSING' | 'PAID' | 'COMPLETED' | 'REJECTED';
+  transferRef?: string | null;
+  createdAt: string;
+}
+
+export interface ApiAuditLogDto {
+  id: string;
+  actor: string;
+  module: string;
+  action: string;
+  target: string;
+  createdAt: string;
+}
+
+export interface ApiPromoDto {
+  id: string;
+  code: string;
+  title: string;
+  subtitle?: string;
+  active: boolean;
 }
 
 export interface ApiAdminDashboardDto {
@@ -76,11 +238,12 @@ export interface PuroApiClientOptions {
 
 /**
  * Single Source of Truth API Client untuk Buyer App, PuroMitra, PuroDriver, & Web Admin.
- * Menggunakan fetch standar (kompatibel Next.js & React Native Expo) dengan timeout aman.
+ * Menggunakan fetch standar (kompatibel Next.js & React Native Expo) dengan timeout aman
+ * yang tahan cold-start free tier (Render/Koyeb).
  */
 export function createPuroApiClient(options: PuroApiClientOptions) {
   const base = options.baseUrl.replace(/\/+$/, '');
-  const timeoutMs = options.timeoutMs ?? 4500;
+  const timeoutMs = options.timeoutMs ?? 20000;
 
   async function request<T>(
     path: string,
@@ -88,10 +251,11 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
       body?: unknown;
       idempotencyKey?: string;
+      timeoutOverrideMs?: number;
     } = {},
   ): Promise<T> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), init.timeoutOverrideMs ?? timeoutMs);
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -119,11 +283,99 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
   }
 
   return {
-    health: () =>
-      request<{ service: string; region: string; activeZones: string[] }>('/health'),
+    baseUrl: base,
 
-    // Buyer
+    health: () =>
+      request<{
+        service: string;
+        mode: string;
+        region: string;
+        activeZones: string[];
+        midtransProduction: boolean;
+        timestamp: string;
+      }>('/health', { timeoutOverrideMs: 35000 }),
+
+    // Auth
+    loginEmail: (email: string, password: string) =>
+      request<ApiAuthSessionDto>('/v1/auth/login-email', {
+        method: 'POST',
+        body: { email, password },
+      }),
+    register: (body: {
+      email: string;
+      password: string;
+      fullName: string;
+      phone?: string;
+      role?: UserRole;
+      merchantName?: string;
+      merchantAddress?: string;
+      vehicleBrand?: string;
+      vehiclePlate?: string;
+      vehicleColor?: string;
+    }) =>
+      request<ApiAuthSessionDto>('/v1/auth/register', {
+        method: 'POST',
+        body,
+      }),
+    loginGoogle: (body: { idToken?: string; email?: string; fullName?: string; role?: UserRole }) =>
+      request<ApiAuthSessionDto>('/v1/auth/google', {
+        method: 'POST',
+        body,
+      }),
+    getMe: () => request<ApiAuthUserDto>('/v1/auth/me'),
+    requestWaVerify: (userId?: string) =>
+      request<{ code: string; waDeepLink: string; prefilledMessage: string }>(
+        '/v1/auth/wa-verify/request',
+        { method: 'POST', body: { userId } },
+      ),
+    simulateWaVerifySandbox: (code: string, phone = '6281234567890') =>
+      request<{ verified: boolean; matchedCode: string | null }>('/v1/webhooks/meta-whatsapp', {
+        method: 'POST',
+        body: { from: phone, text: `VERIFIKASI ${code}` },
+      }),
+    getWaVerifyStatus: () =>
+      request<{ phoneVerified: boolean; phone: string | null }>('/v1/auth/wa-verify/status'),
+    deleteMyAccount: () =>
+      request<{ deleted: boolean; message: string }>('/v1/users/me', {
+        method: 'DELETE',
+        body: {},
+      }),
+
+    // Buyer Catalog & Orders
+    getHome: () =>
+      request<{
+        activeZones: string[];
+        promos: ApiPromoDto[];
+        merchants: ApiMerchantDto[];
+      }>('/v1/home'),
+    getMerchants: (params?: { search?: string; category?: string; selfPickupOnly?: boolean }) => {
+      const sp = new URLSearchParams();
+      if (params?.search) sp.set('search', params.search);
+      if (params?.category) sp.set('category', params.category);
+      if (params?.selfPickupOnly) sp.set('selfPickupOnly', 'true');
+      const qs = sp.toString();
+      return request<ApiMerchantDto[]>(`/v1/merchants${qs ? `?${qs}` : ''}`);
+    },
+    getMerchantDetail: (merchantId: string) =>
+      request<{ merchant: ApiMerchantDto; products: ApiProductDto[] }>(
+        `/v1/merchants/${encodeURIComponent(merchantId)}`,
+      ),
+    getPricingQuote: (body: {
+      serviceType: ServiceType;
+      fulfillmentType: FulfillmentType;
+      itemsSubtotalRp: number;
+      pickup: { lat: number; lng: number };
+      dropoff?: { lat: number; lng: number };
+    }) =>
+      request<{
+        distanceMeters: number;
+        breakdown: OrderPricingBreakdown;
+        codEligible: boolean;
+        codReason: string | null;
+      }>('/v1/pricing/quote', { method: 'POST', body }),
     getOrders: () => request<ApiOrderDto[]>('/v1/orders'),
+    getOrderDetail: (orderId: string) =>
+      request<ApiOrderDto>(`/v1/orders/${encodeURIComponent(orderId)}`),
     createOrder: (
       body: {
         serviceType: ServiceType;
@@ -134,6 +386,8 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         pickupAddress?: string;
         dropoffAddress?: string;
         packageDescription?: string;
+        pickup?: { lat: number; lng: number };
+        dropoff?: { lat: number; lng: number };
       },
       idempotencyKey?: string,
     ) =>
@@ -142,28 +396,68 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         body,
         idempotencyKey,
       }),
-    requestWaVerify: (userId?: string) =>
-      request<{ code: string; waDeepLink: string; prefilledMessage: string }>(
-        '/v1/auth/wa-verify/request',
-        { method: 'POST', body: { userId } },
+    simulateMidtransSandboxPay: (orderId: string) =>
+      request<{ orderId: string; paymentStatus: string; orderStatus: OrderStatus }>(
+        `/v1/orders/${encodeURIComponent(orderId)}/sandbox-pay`,
+        { method: 'POST', body: {} },
       ),
-    deleteMyAccount: (userId?: string) =>
-      request<{ deleted: boolean; message: string }>('/v1/users/me', {
-        method: 'DELETE',
-        body: { userId },
+    cancelOrder: (orderId: string) =>
+      request<ApiOrderDto>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
+        method: 'POST',
+        body: {},
+      }),
+    getOrderChat: (orderId: string) =>
+      request<ApiChatMessageDto[]>(`/v1/orders/${encodeURIComponent(orderId)}/chat`),
+    sendOrderChat: (
+      orderId: string,
+      body: { body: string; senderRole?: 'BUYER' | 'MERCHANT' | 'DRIVER'; senderName?: string },
+    ) =>
+      request<ApiChatMessageDto>(`/v1/orders/${encodeURIComponent(orderId)}/chat`, {
+        method: 'POST',
+        body,
       }),
 
     // Merchant (PuroMitra)
-    getMerchantOrders: (merchantId = 'm-1') =>
-      request<ApiOrderDto[]>(`/v1/merchant/orders?merchantId=${encodeURIComponent(merchantId)}`),
-    toggleMerchantOpen: (isOpen: boolean, merchantId = 'm-1') =>
-      request<{ id: string; isOpen: boolean }>('/v1/merchant/profile', {
+    getMerchantProfile: (merchantId?: string) =>
+      request<ApiMerchantDto>(
+        `/v1/merchant/profile${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''}`,
+      ),
+    toggleMerchantOpen: (isOpen: boolean, merchantId?: string) =>
+      request<ApiMerchantDto>('/v1/merchant/profile', {
         method: 'PATCH',
         body: { merchantId, isOpen },
       }),
+    getMerchantProducts: (merchantId?: string) =>
+      request<ApiProductDto[]>(
+        `/v1/merchant/products${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''}`,
+      ),
+    createMerchantProduct: (body: {
+      merchantId?: string;
+      name: string;
+      category?: string;
+      description?: string;
+      priceRp: number;
+    }) =>
+      request<ApiProductDto>('/v1/merchant/products', {
+        method: 'POST',
+        body,
+      }),
+    updateMerchantProduct: (
+      productId: string,
+      body: { available?: boolean; priceRp?: number; name?: string },
+    ) =>
+      request<ApiProductDto>(`/v1/merchant/products/${encodeURIComponent(productId)}`, {
+        method: 'PATCH',
+        body,
+      }),
+    getMerchantOrders: (merchantId?: string) =>
+      request<ApiOrderDto[]>(
+        `/v1/merchant/orders${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''}`,
+      ),
     acceptMerchantOrder: (orderId: string) =>
       request<ApiOrderDto>(`/v1/merchant/orders/${encodeURIComponent(orderId)}/accept`, {
         method: 'POST',
+        body: {},
       }),
     rejectMerchantOrder: (orderId: string, reason: string) =>
       request<ApiOrderDto>(`/v1/merchant/orders/${encodeURIComponent(orderId)}/reject`, {
@@ -173,17 +467,18 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
     markMerchantOrderReady: (orderId: string) =>
       request<ApiOrderDto>(`/v1/merchant/orders/${encodeURIComponent(orderId)}/ready`, {
         method: 'POST',
+        body: {},
       }),
     verifyMerchantPickupPin: (orderId: string, pin: string) =>
       request<ApiOrderDto>(`/v1/merchant/orders/${encodeURIComponent(orderId)}/verify-pickup`, {
         method: 'POST',
         body: { pin },
       }),
-    getMerchantWallet: (merchantId = 'm-1') =>
+    getMerchantWallet: (merchantId?: string) =>
       request<{ wallet: ApiWalletDto; entries: ApiWalletLedgerDto[] }>(
-        `/v1/merchant/wallet?merchantId=${encodeURIComponent(merchantId)}`,
+        `/v1/merchant/wallet${merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''}`,
       ),
-    requestMerchantWithdraw: (amountRp: number, idempotencyKey?: string, merchantId = 'm-1') =>
+    requestMerchantWithdraw: (amountRp: number, idempotencyKey?: string, merchantId?: string) =>
       request<{ wallet: ApiWalletDto }>('/v1/merchant/wallet/withdraw', {
         method: 'POST',
         body: { merchantId, amountRp },
@@ -191,16 +486,39 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       }),
 
     // Driver (PuroDriver)
-    setDriverAvailability: (isOnline: boolean, driverId = 'd-1') =>
-      request<{ id: string; isOnline: boolean }>('/v1/driver/availability', {
+    getDriverProfile: (driverId?: string) =>
+      request<ApiDriverDto>(
+        `/v1/driver/profile${driverId ? `?driverId=${encodeURIComponent(driverId)}` : ''}`,
+      ),
+    setDriverAvailability: (isOnline: boolean, driverId?: string) =>
+      request<ApiDriverDto>('/v1/driver/availability', {
         method: 'PATCH',
         body: { driverId, isOnline },
       }),
-    getDriverWallet: (driverId = 'd-1') =>
-      request<{ wallet: ApiWalletDto; entries: ApiWalletLedgerDto[] }>(
-        `/v1/driver/wallet?driverId=${encodeURIComponent(driverId)}`,
+    getDriverOrders: (driverId?: string) =>
+      request<{ activeOrders: ApiOrderDto[]; availableOrders: ApiOrderDto[]; completedOrders: ApiOrderDto[] }>(
+        `/v1/driver/orders${driverId ? `?driverId=${encodeURIComponent(driverId)}` : ''}`,
       ),
-    requestDriverWithdraw: (amountRp: number, idempotencyKey?: string, driverId = 'd-1') =>
+    acceptDriverOrder: (orderId: string) =>
+      request<ApiOrderDto>(`/v1/driver/orders/${encodeURIComponent(orderId)}/accept`, {
+        method: 'POST',
+        body: {},
+      }),
+    updateDriverOrderStep: (orderId: string, nextStatus: 'DRIVER_AT_PICKUP' | 'ON_DELIVERY') =>
+      request<ApiOrderDto>(`/v1/driver/orders/${encodeURIComponent(orderId)}/status`, {
+        method: 'POST',
+        body: { status: nextStatus },
+      }),
+    completeDriverOrder: (orderId: string, deliveryProofPhotoUrl?: string) =>
+      request<{ order: ApiOrderDto; driverWallet: ApiWalletDto }>(
+        `/v1/driver/orders/${encodeURIComponent(orderId)}/complete`,
+        { method: 'POST', body: { deliveryProofPhotoUrl } },
+      ),
+    getDriverWallet: (driverId?: string) =>
+      request<{ wallet: ApiWalletDto; entries: ApiWalletLedgerDto[] }>(
+        `/v1/driver/wallet${driverId ? `?driverId=${encodeURIComponent(driverId)}` : ''}`,
+      ),
+    requestDriverWithdraw: (amountRp: number, idempotencyKey?: string, driverId?: string) =>
       request<{ wallet: ApiWalletDto }>('/v1/driver/wallet/withdraw', {
         method: 'POST',
         body: { driverId, amountRp },
@@ -210,7 +528,7 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       amountRp: number,
       source: 'QRIS' | 'VA' | 'AVAILABLE',
       idempotencyKey?: string,
-      driverId = 'd-1',
+      driverId?: string,
     ) =>
       request<{ wallet: ApiWalletDto }>('/v1/driver/wallet/topup-deposit', {
         method: 'POST',
@@ -218,9 +536,31 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         idempotencyKey,
       }),
 
+    // Support CS
+    getSupportTickets: () => request<ApiSupportTicketDto[]>('/v1/support/tickets'),
+    createSupportTicket: (body: {
+      orderId?: string;
+      category: TicketCategory;
+      priority?: TicketPriority;
+      subject: string;
+      description: string;
+    }) =>
+      request<ApiSupportTicketDto>('/v1/support/tickets', {
+        method: 'POST',
+        body,
+      }),
+    sendSupportMessage: (ticketId: string, text: string, from: 'USER' | 'CS' = 'USER') =>
+      request<{ id: string; from: 'USER' | 'CS'; text: string; time: string }>(
+        `/v1/support/tickets/${encodeURIComponent(ticketId)}/messages`,
+        { method: 'POST', body: { text, from } },
+      ),
+
     // Web Admin (Puro Command)
     getAdminDashboard: () => request<ApiAdminDashboardDto>('/v1/admin/dashboard'),
-    assignDriverManual: (orderId: string, driverId = 'd-2') =>
+    getAdminLiveOrders: () => request<ApiOrderDto[]>('/v1/admin/orders/live'),
+    getAdminDrivers: () => request<ApiDriverDto[]>('/v1/admin/drivers'),
+    getAdminMerchants: () => request<ApiMerchantDto[]>('/v1/admin/merchants'),
+    assignDriverManual: (orderId: string, driverId?: string) =>
       request<ApiOrderDto>(`/v1/admin/orders/${encodeURIComponent(orderId)}/assign-driver`, {
         method: 'POST',
         body: { driverId },
@@ -230,27 +570,49 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         method: 'POST',
         body: { reason },
       }),
+    getAdminKyc: () => request<ApiKycApplicantDto[]>('/v1/admin/kyc'),
+    getKycPresignedUrl: (objectKey: string) =>
+      request<{ url: string; expiresInSec: number }>(
+        `/v1/admin/kyc/presign?key=${encodeURIComponent(objectKey)}`,
+      ),
     verifyKyc: (kycId: string, decision: 'APPROVED' | 'REJECTED', reason?: string) =>
       request<{ id: string; status: string }>(`/v1/admin/kyc/${encodeURIComponent(kycId)}/verify`, {
         method: 'POST',
         body: { decision, reason },
       }),
+    getAdminGeofenceZones: () => request<ApiGeofenceZoneDto[]>('/v1/admin/geofence-zones'),
     toggleGeofenceZone: (code: string, active: boolean) =>
-      request<{ code: string; active: boolean }>(
-        `/v1/admin/geofence-zones/${encodeURIComponent(code)}`,
-        { method: 'PATCH', body: { active } },
-      ),
+      request<ApiGeofenceZoneDto>(`/v1/admin/geofence-zones/${encodeURIComponent(code)}`, {
+        method: 'PATCH',
+        body: { active },
+      }),
+    getAdminConfig: () => request<SystemConfig>('/v1/admin/config'),
     updateSystemConfig: (patch: Partial<SystemConfig>) =>
       request<SystemConfig>('/v1/admin/config', { method: 'PATCH', body: patch }),
+    getAdminSettlementBatches: () =>
+      request<ApiSettlementBatchDto[]>('/v1/admin/settlements/batches'),
     confirmSettlementBatch: (batchId: string) =>
-      request<{ batch: { id: string; status: string }; releasedWallets: number }>(
+      request<{ batch: ApiSettlementBatchDto; releasedWallets: number }>(
         `/v1/admin/settlements/batches/${encodeURIComponent(batchId)}/confirm`,
-        { method: 'POST' },
+        { method: 'POST', body: {} },
       ),
+    getAdminWithdraws: () => request<ApiWithdrawRowDto[]>('/v1/admin/withdraws'),
     completeWithdraw: (withdrawId: string, transferRef?: string) =>
-      request<{ id: string; status: string; transferRef: string }>(
-        `/v1/admin/withdraws/${encodeURIComponent(withdrawId)}/complete`,
-        { method: 'POST', body: { transferRef } },
-      ),
+      request<ApiWithdrawRowDto>(`/v1/admin/withdraws/${encodeURIComponent(withdrawId)}/complete`, {
+        method: 'POST',
+        body: { transferRef },
+      }),
+    rejectWithdraw: (withdrawId: string, reason: string) =>
+      request<ApiWithdrawRowDto>(`/v1/admin/withdraws/${encodeURIComponent(withdrawId)}/reject`, {
+        method: 'POST',
+        body: { reason },
+      }),
+    getAdminAuditLogs: () => request<ApiAuditLogDto[]>('/v1/admin/audit-logs'),
+    getAdminPromos: () => request<ApiPromoDto[]>('/v1/admin/promos'),
+    toggleAdminPromo: (code: string) =>
+      request<ApiPromoDto>(`/v1/admin/promos/${encodeURIComponent(code)}`, {
+        method: 'PATCH',
+        body: {},
+      }),
   };
 }

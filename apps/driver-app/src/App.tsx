@@ -1,9 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { createPuroApiClient } from '@puro/shared';
+import { createPuroApiClient, type ApiAuthUserDto } from '@puro/shared';
+import {
+  SoftyPressable,
+  SoftyScreenTransition,
+} from './components/SoftyMotion';
 import {
   INITIAL_DRIVER_LEDGER,
   INITIAL_TRIPS,
@@ -56,16 +61,25 @@ type Route =
   | 'PRIVACY'
   | 'DELETE_ACCOUNT';
 
+const DRIVER_TOKEN_KEY = 'puro_driver_jwt_token';
+
 function DriverAppShell() {
   const insets = useSafeAreaInsets();
+  const tokenRef = useRef<string | null>(null);
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
   const api = useMemo(
     () =>
       createPuroApiClient({
-        baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000',
+        baseUrl: apiUrl,
+        getToken: () => tokenRef.current,
       }),
-    [],
+    [apiUrl],
   );
-  const [route, setRoute] = useState<Route>('RADAR');
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<ApiAuthUserDto | null>(null);
+  const [route, setRoute] = useState<Route>('LOGIN');
   const [returnRoute, setReturnRoute] = useState<Route>('RADAR');
 
   const [gpsDisclosureAccepted, setGpsDisclosureAccepted] = useState(false);
@@ -73,27 +87,106 @@ function DriverAppShell() {
   const [hasActiveJob, setHasActiveJob] = useState(false);
   const [activeIssue, setActiveIssue] = useState<string | null>(null);
 
-  const [todayTrips, setTodayTrips] = useState(9);
-  const [todayEarnRp, setTodayEarnRp] = useState(98400);
-  const [availableRp, setAvailableRp] = useState(144000);
-  const [pendingRp, setPendingRp] = useState(57600);
-  const [depositCodRp, setDepositCodRp] = useState(42000);
+  const [todayTrips, setTodayTrips] = useState(0);
+  const [todayEarnRp, setTodayEarnRp] = useState(0);
+  const [availableRp, setAvailableRp] = useState(0);
+  const [pendingRp, setPendingRp] = useState(0);
+  const [depositCodRp, setDepositCodRp] = useState(0);
 
-  useEffect(() => {
-    void api
-      .getDriverWallet('d-1')
-      .then((res) => {
-        setAvailableRp(res.wallet.availableBalanceRp);
-        setPendingRp(res.wallet.pendingBalanceRp);
-        setDepositCodRp(res.wallet.depositBalanceRp);
-      })
-      .catch(() => {
-        // Offline sandbox fallback
-      });
+  const [ledger, setLedger] = useState<DriverLedgerEntry[]>([]);
+  const [trips, setTrips] = useState<TripRecord[]>([]);
+
+  const syncDriverLive = useCallback(async () => {
+    try {
+      const [profile, walletRes, ordersRes] = await Promise.all([
+        api.getDriverProfile(),
+        api.getDriverWallet(),
+        api.getDriverOrders(),
+      ]);
+      setIsOnline(profile.isOnline);
+      setTodayTrips(profile.tripsToday);
+      setHasActiveJob(ordersRes.activeOrders.length > 0);
+      setAvailableRp(walletRes.wallet.availableBalanceRp);
+      setPendingRp(walletRes.wallet.pendingBalanceRp);
+      setDepositCodRp(walletRes.wallet.depositBalanceRp);
+      setTodayEarnRp(
+        ordersRes.completedOrders.reduce((s, o) => s + o.breakdown.driverNetEarningRp, 0),
+      );
+      setLedger(
+        walletRes.entries.map((e) => ({
+          id: e.id,
+          title: e.description,
+          subtitle: new Date(e.createdAt).toLocaleString('id-ID'),
+          amountRp: e.direction === 'CREDIT' ? e.amountRp : -e.amountRp,
+          bucket: e.bucket === 'DEPOSIT' ? 'DEPOSIT' : e.entryType.includes('WITHDRAW') ? 'WITHDRAW' : e.bucket === 'PENDING' ? 'PENDING' : 'AVAILABLE',
+        })),
+      );
+      setTrips(
+        ordersRes.completedOrders.map((o) => ({
+          id: o.id,
+          service: o.serviceType === 'PURO_KIRIM' ? 'PuroKirim' : o.serviceType === 'PURO_MART' ? 'PuroMart' : 'PuroFood',
+          timeLabel: new Date(o.createdAt).toLocaleDateString('id-ID'),
+          route: `${o.merchantName} → ${o.dropoffAddress}`,
+          meta: `${(o.distanceMeters / 1000).toFixed(1)} km · ${o.paymentMethod}`,
+          netEarningRp: o.breakdown.driverNetEarningRp,
+        })),
+      );
+    } catch {
+      // Transient network error
+    }
   }, [api]);
 
-  const [ledger, setLedger] = useState<DriverLedgerEntry[]>(INITIAL_DRIVER_LEDGER);
-  const [trips, setTrips] = useState<TripRecord[]>(INITIAL_TRIPS);
+  useEffect(() => {
+    void AsyncStorage.getItem(DRIVER_TOKEN_KEY)
+      .then(async (saved) => {
+        if (!saved) return;
+        tokenRef.current = saved;
+        const me = await api.getMe();
+        setCurrentUser(me);
+        setRoute('RADAR');
+      })
+      .catch(() => {
+        tokenRef.current = null;
+        void AsyncStorage.removeItem(DRIVER_TOKEN_KEY);
+      })
+      .finally(() => setAuthReady(true));
+  }, [api]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void syncDriverLive();
+  }, [currentUser, syncDriverLive]);
+
+  const handleDriverLogin = async (email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const session = await api.loginEmail(email, password);
+      if (!session.user.roles.includes('DRIVER') && !session.user.roles.includes('ADMIN')) {
+        setAuthError('Akun ini belum terdaftar sebagai Mitra Driver.');
+        return;
+      }
+      tokenRef.current = session.accessToken;
+      await AsyncStorage.setItem(DRIVER_TOKEN_KEY, session.accessToken);
+      setCurrentUser(session.user);
+      setRoute('RADAR');
+    } catch (err) {
+      setAuthError((err as Error).message || 'Login Driver gagal.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <View style={[styles.root, { alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
+        <ActivityIndicator size="large" color={t.colors.emeraldDark} />
+        <Text style={{ fontWeight: '700', color: t.colors.textMuted }}>
+          Menghubungkan ke Radar PuroDriver...
+        </Text>
+      </View>
+    );
+  }
 
   const handleToggleOnline = () => {
     if (!isOnline && !gpsDisclosureAccepted) {
@@ -102,7 +195,7 @@ function DriverAppShell() {
     }
     const next = !isOnline;
     setIsOnline(next);
-    void api.setDriverAvailability(next, 'd-1').catch(() => {});
+    void api.setDriverAvailability(next).catch(() => {});
   };
 
   const showBottomTabs = route === 'RADAR' || route === 'WALLET' || route === 'PROFILE';
@@ -115,6 +208,7 @@ function DriverAppShell() {
   return (
     <View style={styles.root}>
       <StatusBar style={isDarkStatus ? 'light' : 'dark'} />
+      <SoftyScreenTransition routeKey={route}>
 
       {route === 'RADAR' && (
         <RadarHomeScreen
@@ -322,8 +416,10 @@ function DriverAppShell() {
 
       {route === 'LOGIN' && (
         <LoginDriverScreen
-          onLoginSuccess={() => setRoute('RADAR')}
+          onLoginEmail={handleDriverLogin}
           onOpenRegister={() => setRoute('REGISTER_WIZARD')}
+          loading={authLoading}
+          error={authError}
         />
       )}
 
@@ -346,11 +442,18 @@ function DriverAppShell() {
         <DriverDeleteAccountScreen
           availableRp={availableRp}
           onBack={() => setRoute('PROFILE')}
-          onConfirmDelete={() => setRoute('LOGIN')}
+          onConfirmDelete={() => {
+            void api.deleteMyAccount().catch(() => {});
+            void AsyncStorage.removeItem(DRIVER_TOKEN_KEY);
+            tokenRef.current = null;
+            setCurrentUser(null);
+            setRoute('LOGIN');
+          }}
         />
       )}
+      </SoftyScreenTransition>
 
-      {/* 3-Tab Bottom Navigation Bar — Stitch PuroDriver */}
+      {/* 3-Tab Bottom Navigation Bar — Stitch PuroDriver (Softy Tactile) */}
       {showBottomTabs && (
         <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           {(
@@ -362,14 +465,14 @@ function DriverAppShell() {
           ).map(([key, label, activeIcon, idleIcon]) => {
             const active = route === key;
             return (
-              <Pressable key={key} style={styles.tabItem} onPress={() => setRoute(key)}>
+              <SoftyPressable key={key} style={styles.tabItem} scaleTo={0.92} onPress={() => setRoute(key)}>
                 <Ionicons
                   name={active ? activeIcon : idleIcon}
                   size={21}
                   color={active ? t.colors.emeraldDark : t.colors.textMuted}
                 />
                 <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
-              </Pressable>
+              </SoftyPressable>
             );
           })}
         </View>

@@ -17,24 +17,28 @@ import {
   type MerchantChatMessage,
   type MerchantNotification,
 } from '../data/merchantData';
+import { SoftyFadeIn, SoftyPressable } from '../components/SoftyMotion';
 import { formatRp, merchantTheme as t } from '../theme';
 
 /* ============================================================================
  * SCREEN 10: LOGIN / MASUK MITRA (Stitch LoginMitra.html)
  * ============================================================================ */
 export function LoginMitraScreen({
-  onLoginSuccess,
+  onLoginEmail,
   onOpenRegister,
   onOpenSupport,
+  loading,
+  error,
 }: {
-  onLoginSuccess: () => void;
+  onLoginEmail: (email: string, password: string) => Promise<void>;
   onOpenRegister: () => void;
   onOpenSupport: () => void;
+  loading?: boolean;
+  error?: string | null;
 }) {
   const insets = useSafeAreaInsets();
-  const [mode, setMode] = useState<'WA' | 'PIN'>('WA');
-  const [phone, setPhone] = useState('812-3456-7890');
-  const [otpOrPin, setOtpOrPin] = useState('482910');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   return (
     <ScrollView
@@ -53,90 +57,72 @@ export function LoginMitraScreen({
             </View>
             <View>
               <Text style={styles.brandTitle}>PuroMitra</Text>
-              <Text style={styles.brandSub}>UMKM Purworejo</Text>
+              <Text style={styles.brandSub}>UMKM Purworejo · Production</Text>
             </View>
           </View>
-          <Pressable style={styles.helpGhostPill} onPress={onOpenSupport}>
+          <SoftyPressable style={styles.helpGhostPill} onPress={onOpenSupport}>
             <Ionicons name="help-circle-outline" size={16} color="#FFFFFF" />
             <Text style={styles.helpGhostText}>Bantuan</Text>
-          </Pressable>
+          </SoftyPressable>
         </View>
 
         <Text style={styles.loginHeadline}>Kelola Warung Lebih Mudah</Text>
         <Text style={styles.loginSub}>
-          Terima pesanan PuroFood &amp; PuroMart serta pantau omzet harian dari satu aplikasi.
+          Terima pesanan PuroFood &amp; PuroMart serta pantau omzet harian real-time dari satu aplikasi.
         </Text>
       </LinearGradient>
 
-      <View style={styles.padBody}>
+      <SoftyFadeIn delay={70} style={styles.padBody}>
         <View style={styles.card}>
-          {/* 1-Click Google Auth per AGENTS.md */}
-          <Pressable style={styles.googleBtn} onPress={onLoginSuccess}>
-            <Ionicons name="logo-google" size={18} color={t.colors.ink} />
-            <Text style={styles.googleBtnText}>Masuk Cepat dengan Google</Text>
-          </Pressable>
-
-          <View style={styles.segTabs}>
-            <Pressable
-              style={[styles.segBtn, mode === 'WA' && styles.segBtnActive]}
-              onPress={() => setMode('WA')}
+          {error ? (
+            <View
+              style={{
+                backgroundColor: '#FFF1F2',
+                borderColor: '#E11D48',
+                borderWidth: 1,
+                borderRadius: 12,
+                padding: 10,
+                marginBottom: 12,
+              }}
             >
-              <Text style={[styles.segText, mode === 'WA' && styles.segTextActive]}>
-                Reverse WA Rp0
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.segBtn, mode === 'PIN' && styles.segBtnActive]}
-              onPress={() => setMode('PIN')}
-            >
-              <Text style={[styles.segText, mode === 'PIN' && styles.segTextActive]}>
-                PIN Kasir
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Nomor WhatsApp Pemilik</Text>
-            <View style={styles.phoneRow}>
-              <Text style={styles.prefix}>+62</Text>
-              <TextInput
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                style={styles.inputFlex}
-              />
-              {mode === 'WA' && (
-                <Pressable
-                  style={styles.sendCodeChip}
-                  onPress={() =>
-                    Alert.alert(
-                      'Verifikasi WA Rp0',
-                      'Membuka WhatsApp Resmi Puro dengan kode verifikasi otomatis (Rp0 biaya OTP).',
-                    )
-                  }
-                >
-                  <Text style={styles.sendCodeText}>Kirim WA</Text>
-                </Pressable>
-              )}
+              <Text style={{ color: '#9F1239', fontSize: 12.5, fontWeight: '700' }}>{error}</Text>
             </View>
-          </View>
+          ) : null}
 
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
-              {mode === 'WA' ? 'Kode Verifikasi WhatsApp' : '6 Digit PIN Kasir Warung'}
-            </Text>
+            <Text style={styles.fieldLabel}>Email Mitra UMKM</Text>
             <TextInput
-              value={otpOrPin}
-              onChangeText={setOtpOrPin}
-              keyboardType="number-pad"
-              maxLength={6}
+              value={email}
+              onChangeText={setEmail}
+              placeholder="mitra@email.com"
+              placeholderTextColor={t.colors.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
               style={styles.fieldInput}
             />
           </View>
 
-          <Pressable style={styles.purpleFullBtn} onPress={onLoginSuccess}>
-            <Text style={styles.btnWhiteText}>Verifikasi &amp; Masuk →</Text>
-          </Pressable>
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Kata Sandi</Text>
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Masukkan kata sandi"
+              placeholderTextColor={t.colors.textMuted}
+              secureTextEntry
+              style={styles.fieldInput}
+            />
+          </View>
+
+          <SoftyPressable
+            style={[styles.purpleFullBtn, loading && { opacity: 0.7 }]}
+            disabled={loading}
+            onPress={() => void onLoginEmail(email.trim(), password)}
+          >
+            <Text style={styles.btnWhiteText}>
+              {loading ? 'Menghubungkan Server...' : 'Masuk Dashboard Warung →'}
+            </Text>
+          </SoftyPressable>
 
           <View style={styles.registerPrompt}>
             <Text style={styles.mutedSmall}>Belum jadi Mitra Puro?</Text>
@@ -145,7 +131,7 @@ export function LoginMitraScreen({
             </Pressable>
           </View>
         </View>
-      </View>
+      </SoftyFadeIn>
     </ScrollView>
   );
 }
