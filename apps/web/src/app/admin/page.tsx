@@ -549,6 +549,15 @@ export default function PuroAdminPage() {
     if (!loggedIn) return;
     void loadLiveAdminData();
 
+    const pollId = setInterval(() => {
+      void loadLiveAdminData();
+    }, 10_000);
+
+    const isServerlessVercel = apiUrl.includes('.vercel.app');
+    if (isServerlessVercel) {
+      return () => clearInterval(pollId);
+    }
+
     const socket = io(apiUrl, { transports: ['websocket', 'polling'] });
     socket.on('connect', () => {
       socket.emit('admin:join');
@@ -560,6 +569,7 @@ export default function PuroAdminPage() {
       void loadLiveAdminData();
     });
     return () => {
+      clearInterval(pollId);
       socket.disconnect();
     };
   }, [loggedIn, apiUrl, loadLiveAdminData]);

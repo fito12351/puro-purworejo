@@ -66,7 +66,7 @@ const DRIVER_TOKEN_KEY = 'puro_driver_jwt_token';
 function DriverAppShell() {
   const insets = useSafeAreaInsets();
   const tokenRef = useRef<string | null>(null);
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api-purworejo.vercel.app';
   const api = useMemo(
     () =>
       createPuroApiClient({

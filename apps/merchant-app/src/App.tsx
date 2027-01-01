@@ -65,7 +65,7 @@ const MERCHANT_TOKEN_KEY = 'puro_merchant_jwt_token';
 function MerchantAppShell() {
   const insets = useSafeAreaInsets();
   const tokenRef = useRef<string | null>(null);
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api-purworejo.vercel.app';
   const api = useMemo(
     () =>
       createPuroApiClient({

@@ -103,7 +103,7 @@ const BUYER_TOKEN_KEY = 'puro_buyer_jwt_token';
 function BuyerAppShell() {
   const insets = useSafeAreaInsets();
   const tokenRef = useRef<string | null>(null);
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api.onrender.com';
+  const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://puro-api-purworejo.vercel.app';
   const api = useMemo(
     () =>
       createPuroApiClient({
@@ -162,6 +162,13 @@ function BuyerAppShell() {
         }
       })
       .catch(() => {});
+
+    if (apiUrl.includes('.vercel.app')) {
+      const pollId = setInterval(() => {
+        void api.getOrders().catch(() => {});
+      }, 15_000);
+      return () => clearInterval(pollId);
+    }
 
     const socket = io(apiUrl, { transports: ['websocket', 'polling'] });
     socket.on('order:status:changed', () => {
