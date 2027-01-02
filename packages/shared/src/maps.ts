@@ -141,9 +141,11 @@ export const PURWOREJO_WAVE1_ZONES: PurworejoZoneDef[] = [
   },
 ];
 
-export const CARTO_VOYAGER_TILE_URL =
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
 export const OSM_STANDARD_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const ESRI_WORLD_STREET_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+/** @deprecated CARTO now requires an API key for raster tiles; prefer OSM_STANDARD_TILE_URL */
+export const CARTO_VOYAGER_TILE_URL = OSM_STANDARD_TILE_URL;
 
 export function checkPurworejoGeofenceLocal(point: LatLng): GeofenceCheckDto {
   const inPurworejo =
@@ -358,8 +360,8 @@ export function buildLeafletMapHtml(options: LeafletMapHtmlOptions): string {
     fitToBounds: options.fitToBounds !== false,
     showZoomControl: options.showZoomControl !== false,
     zones: PURWOREJO_WAVE1_ZONES,
-    cartoUrl: CARTO_VOYAGER_TILE_URL,
     osmUrl: OSM_STANDARD_TILE_URL,
+    esriUrl: ESRI_WORLD_STREET_TILE_URL,
   });
 
   return `<!DOCTYPE html>
@@ -431,10 +433,9 @@ export function buildLeafletMapHtml(options: LeafletMapHtmlOptions): string {
 
       var tileErrors = 0;
       var fallbackActive = false;
-      var primaryLayer = L.tileLayer(cfg.cartoUrl, {
-        subdomains: 'abcd',
+      var primaryLayer = L.tileLayer(cfg.osmUrl, {
         maxZoom: 19,
-        attribution: '&copy; OSM &copy; CARTO'
+        attribution: '&copy; OpenStreetMap contributors'
       }).addTo(map);
 
       primaryLayer.on('tileerror', function () {
@@ -442,9 +443,9 @@ export function buildLeafletMapHtml(options: LeafletMapHtmlOptions): string {
         if (tileErrors >= 3 && !fallbackActive) {
           fallbackActive = true;
           map.removeLayer(primaryLayer);
-          L.tileLayer(cfg.osmUrl, {
+          L.tileLayer(cfg.esriUrl, {
             maxZoom: 19,
-            attribution: '&copy; OpenStreetMap'
+            attribution: 'Tiles &copy; Esri'
           }).addTo(map);
         }
       });

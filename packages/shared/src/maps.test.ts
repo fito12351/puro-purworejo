@@ -41,7 +41,7 @@ describe('Purworejo Shared Maps Engine', () => {
     expect(url).toContain('travelmode=driving');
   });
 
-  it('generates self-contained Leaflet HTML with Carto Voyager, OSM fallback, XSS escaping, and Wave 1 polygons', () => {
+  it('generates self-contained Leaflet HTML with OpenStreetMap, Esri fallback, XSS escaping, and Wave 1 polygons', () => {
     const html = buildLeafletMapHtml({
       center: PURWOREJO_CENTER,
       markers: [
@@ -57,8 +57,8 @@ describe('Purworejo Shared Maps Engine', () => {
       showWave1Zones: true,
       interactivePin: true,
     });
-    expect(html).toContain('basemaps.cartocdn.com/rastertiles/voyager');
     expect(html).toContain('tile.openstreetmap.org');
+    expect(html).toContain('server.arcgisonline.com');
     expect(html).toContain('PIN_MOVE');
     expect(html).toContain('window.__puroUpdateMap');
     expect(html).not.toContain('</script><script>alert(1)');

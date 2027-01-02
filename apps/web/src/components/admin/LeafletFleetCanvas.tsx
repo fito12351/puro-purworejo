@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
-  CARTO_VOYAGER_TILE_URL,
+  ESRI_WORLD_STREET_TILE_URL,
   fetchOsrmRoute,
   OSM_STANDARD_TILE_URL,
   PURWOREJO_CENTER,
@@ -95,7 +95,7 @@ export default function LeafletFleetCanvas({
   const routeCacheRef = useRef<Map<string, { coords: Array<[number, number]>; isOsrm: boolean }>>(new Map());
   const driversRef = useRef<LiveDriverPin[]>(drivers);
   driversRef.current = drivers;
-  const [tileSource, setTileSource] = useState<'CartoDB Voyager' | 'OpenStreetMap'>('CartoDB Voyager');
+  const [tileSource, setTileSource] = useState<'OpenStreetMap' | 'Esri Street Map'>('OpenStreetMap');
   const [isOffline, setIsOffline] = useState(false);
 
   // Initialize Leaflet Map once
@@ -117,23 +117,22 @@ export default function LeafletFleetCanvas({
     });
 
     let tileErrors = 0;
-    let switchedToOsm = false;
-    const primaryTiles = L.tileLayer(CARTO_VOYAGER_TILE_URL, {
-      subdomains: 'abcd',
+    let switchedFallback = false;
+    const primaryTiles = L.tileLayer(OSM_STANDARD_TILE_URL, {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      attribution: '&copy; OpenStreetMap contributors',
     }).addTo(map);
 
     primaryTiles.on('tileerror', () => {
       tileErrors += 1;
-      if (tileErrors >= 3 && !switchedToOsm && mounted) {
-        switchedToOsm = true;
+      if (tileErrors >= 3 && !switchedFallback && mounted) {
+        switchedFallback = true;
         map.removeLayer(primaryTiles);
-        L.tileLayer(OSM_STANDARD_TILE_URL, {
+        L.tileLayer(ESRI_WORLD_STREET_TILE_URL, {
           maxZoom: 19,
-          attribution: '&copy; OpenStreetMap contributors',
+          attribution: 'Tiles &copy; Esri',
         }).addTo(map);
-        setTileSource('OpenStreetMap');
+        setTileSource('Esri Street Map');
       }
     });
 
