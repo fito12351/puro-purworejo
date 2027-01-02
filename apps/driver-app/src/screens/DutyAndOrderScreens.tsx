@@ -413,6 +413,7 @@ export function ActiveOrderScreen({
   onBack,
   onOpenEmergency,
   onOpenChat,
+  onStartCall,
   onUpdateStep,
   onCompleteOrder,
 }: {
@@ -421,6 +422,7 @@ export function ActiveOrderScreen({
   onBack: () => void;
   onOpenEmergency: () => void;
   onOpenChat: () => void;
+  onStartCall?: () => void;
   onUpdateStep?: (nextStatus: 'DRIVER_AT_PICKUP' | 'ON_DELIVERY') => Promise<void>;
   onCompleteOrder: () => void;
 }) {
@@ -577,7 +579,13 @@ export function ActiveOrderScreen({
               </Pressable>
               <Pressable
                 style={styles.callRoundBtn}
-                onPress={() => Alert.alert('Hubungi Pembeli', `Menghubungi ${buyerName}...`)}
+                onPress={() => {
+                  if (onStartCall) {
+                    onStartCall();
+                  } else {
+                    Alert.alert('Hubungi Pembeli', `Menghubungi ${buyerName}...`);
+                  }
+                }}
               >
                 <Ionicons name="call" size={18} color={t.colors.emeraldDark} />
               </Pressable>
@@ -623,6 +631,7 @@ export function DriverChatProofScreen({
   buyerName = 'Pembeli Puro',
   paymentSummary = 'Pengantaran Puro',
   onBack,
+  onStartCall,
   onFetchMessages,
   onSendMessage,
 }: {
@@ -630,6 +639,7 @@ export function DriverChatProofScreen({
   buyerName?: string;
   paymentSummary?: string;
   onBack: () => void;
+  onStartCall?: () => void;
   onFetchMessages?: () => Promise<DriverChatMsg[]>;
   onSendMessage?: (text: string) => Promise<void>;
 }) {
@@ -692,7 +702,13 @@ export function DriverChatProofScreen({
         </View>
         <Pressable
           style={styles.callRoundBtn}
-          onPress={() => Alert.alert('Telepon Pembeli', `Menghubungi ${buyerName}...`)}
+          onPress={() => {
+            if (onStartCall) {
+              onStartCall();
+            } else {
+              Alert.alert('Telepon Pembeli', `Menghubungi ${buyerName}...`);
+            }
+          }}
         >
           <Ionicons name="call" size={18} color={t.colors.emeraldDark} />
         </Pressable>

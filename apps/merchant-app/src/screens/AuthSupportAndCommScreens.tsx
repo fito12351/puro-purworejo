@@ -707,6 +707,7 @@ export function ChatMitraScreen({
   orderSummary,
   orderAmountRp,
   onBack,
+  onStartCall,
   onFetchMessages,
   onSendMessage,
 }: {
@@ -716,6 +717,7 @@ export function ChatMitraScreen({
   orderSummary?: string;
   orderAmountRp?: number;
   onBack: () => void;
+  onStartCall?: () => void;
   onFetchMessages?: () => Promise<MerchantChatMessage[]>;
   onSendMessage?: (text: string) => Promise<void>;
 }) {
@@ -775,7 +777,13 @@ export function ChatMitraScreen({
         </View>
         <Pressable
           style={styles.iconBtn}
-          onPress={() => Alert.alert('Telepon', 'Menghubungi kontak terkait...')}
+          onPress={() => {
+            if (onStartCall) {
+              onStartCall();
+            } else {
+              Alert.alert('Telepon', 'Panggilan suara tersedia pada ruang chat pesanan aktif.');
+            }
+          }}
         >
           <Ionicons name="call-outline" size={18} color={t.colors.purple} />
         </Pressable>

@@ -1,4 +1,5 @@
 import type {
+  ApiVoiceTokenDto,
   FulfillmentType,
   GeofenceCheckDto,
   LatLng,
@@ -451,6 +452,14 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       request<ApiChatMessageDto>(`/v1/orders/${encodeURIComponent(orderId)}/chat`, {
         method: 'POST',
         body,
+      }),
+    getOrderVoiceToken: (
+      orderId: string,
+      body?: { notifyPeer?: boolean; targetRole?: 'BUYER' | 'DRIVER' | 'MERCHANT' },
+    ) =>
+      request<ApiVoiceTokenDto>(`/v1/orders/${encodeURIComponent(orderId)}/voice-token`, {
+        method: 'POST',
+        body: body ?? { notifyPeer: true },
       }),
 
     // Merchant (PuroMitra)

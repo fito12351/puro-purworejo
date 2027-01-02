@@ -391,12 +391,14 @@ export function InAppChatScreen({
   orderCode,
   driverName = 'Driver Puro',
   onBack,
+  onStartCall,
   onFetchMessages,
   onSendMessage,
 }: {
   orderCode: string;
   driverName?: string;
   onBack: () => void;
+  onStartCall?: () => void;
   onFetchMessages?: () => Promise<ChatMessage[]>;
   onSendMessage?: (text: string) => Promise<void>;
 }) {
@@ -458,7 +460,13 @@ export function InAppChatScreen({
         </View>
         <Pressable
           style={styles.callPillBtn}
-          onPress={() => Alert.alert('Telepon Driver', `Menghubungi ${driverName}...`)}
+          onPress={() => {
+            if (onStartCall) {
+              onStartCall();
+            } else {
+              Alert.alert('Telepon Driver', `Menghubungi ${driverName}...`);
+            }
+          }}
         >
           <Ionicons name="call" size={17} color={theme.colors.primaryDark} />
         </Pressable>

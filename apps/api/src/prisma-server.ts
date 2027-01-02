@@ -54,6 +54,7 @@ import {
 import { PrismaWalletLedgerService } from './services/prisma-ledger.service';
 import { createPrivateKycPresignedUrl } from './services/storage.service';
 import { DriverGeoService } from './services/redis.service';
+import { createAgoraVoiceToken } from './services/agora.service';
 
 async function estimateRouteDistanceMeters(
   pickup: { lat: number; lng: number },
@@ -1517,6 +1518,110 @@ export function buildPrismaServer(prisma: PrismaClient) {
     };
     io.to(`order:${order.id}`).emit('chat:message', dto);
     return { success: true, data: dto };
+  });
+
+  app.post('/v1/orders/:id/voice-token', async (request, reply) => {
+    const auth = requireAuth(request, reply);
+    if (!auth) return;
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as {
+      notifyPeer?: boolean;
+      targetRole?: 'BUYER' | 'DRIVER' | 'MERCHANT';
+    };
+
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ id }, { orderCode: id }] },
+      include: {
+        buyer: { select: { id: true, fullName: true } },
+        merchant: { select: { id: true, name: true, userId: true } },
+        driver: { select: { id: true, user: { select: { id: true, fullName: true } } } },
+      },
+    });
+    if (!order) {
+      return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Pesanan tidak ditemukan.' } });
+    }
+    const isBuyer = order.buyerId === auth.sub;
+    const isMerchant = Boolean(auth.merchantId && order.merchantId === auth.merchantId);
+    const isDriver = Boolean(auth.driverId && order.driverId === auth.driverId);
+    if (!isAdminRole(auth.roles) && !isBuyer && !isMerchant && !isDriver) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN', message: 'Akses panggilan ditolak.' } });
+    }
+    if (order.status === 'CANCELLED') {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'ORDER_CANCELLED', message: 'Panggilan tidak tersedia untuk pesanan yang dibatalkan.' },
+      });
+    }
+
+    let voice: ReturnType<typeof createAgoraVoiceToken>;
+    try {
+      voice = createAgoraVoiceToken({
+        orderId: order.id,
+        userId: auth.sub,
+        ttlSeconds: 900,
+      });
+    } catch (err) {
+      return reply.status(503).send({
+        success: false,
+        error: { code: 'VOICE_UNAVAILABLE', message: (err as Error).message },
+      });
+    }
+
+    let peerName = order.buyer.fullName;
+    let peerRole: 'BUYER' | 'DRIVER' | 'MERCHANT' | 'ADMIN' = 'BUYER';
+    if (isBuyer) {
+      if (body.targetRole === 'MERCHANT' || (!order.driver && order.merchant)) {
+        peerName = order.merchant?.name ?? 'Mitra UMKM Puro';
+        peerRole = 'MERCHANT';
+      } else {
+        peerName = order.driver?.user.fullName ?? 'Mitra PuroDriver';
+        peerRole = 'DRIVER';
+      }
+    } else if (isDriver) {
+      peerName = body.targetRole === 'MERCHANT' && order.merchant ? order.merchant.name : order.buyer.fullName;
+      peerRole = body.targetRole === 'MERCHANT' && order.merchant ? 'MERCHANT' : 'BUYER';
+    } else if (isMerchant) {
+      peerName = order.buyer.fullName;
+      peerRole = 'BUYER';
+    }
+
+    if (body.notifyPeer !== false) {
+      const callerLabel = isDriver
+        ? 'Driver'
+        : isMerchant
+          ? (order.merchant?.name ?? 'Mitra UMKM')
+          : 'Pembeli';
+      const ringMsg = await prisma.chatMessage
+        .create({
+          data: {
+            orderId: order.id,
+            senderId: auth.sub,
+            channel: 'VOICE_CALL',
+            body: `📞 ${callerLabel} memulai panggilan suara Puro — ketuk ikon Telepon di kanan atas untuk bergabung.`,
+          },
+          include: { sender: { select: { fullName: true, roles: true } } },
+        })
+        .catch(() => null);
+      if (ringMsg) {
+        io.to(`order:${order.id}`).emit('voice:ring', {
+          orderId: order.id,
+          orderCode: order.orderCode,
+          callerName: ringMsg.sender.fullName,
+          channelName: voice.channelName,
+        });
+      }
+    }
+
+    return {
+      success: true,
+      data: {
+        ...voice,
+        orderId: order.id,
+        orderCode: order.orderCode,
+        peerName,
+        peerRole,
+      },
+    };
   });
 
   // ==========================================================================

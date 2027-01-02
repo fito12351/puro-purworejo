@@ -19,6 +19,7 @@
     "@fastify/cors": "^10.0.2",
     "@prisma/client": "^6.6.0",
     "@puro/shared": "*",
+    "agora-token": "^2.0.7",
     "bcryptjs": "^2.4.3",
     "fastify": "^5.3.2",
     "ioredis": "^5.6.1",

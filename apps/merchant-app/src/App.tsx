@@ -8,12 +8,14 @@ import {
   createPuroApiClient,
   type ApiAuthUserDto,
   type ApiMerchantDto,
+  type ApiVoiceTokenDto,
 } from '@puro/shared';
 import {
   SoftyPopBadge,
   SoftyPressable,
   SoftyScreenTransition,
 } from './components/SoftyMotion';
+import { VoiceCallModal } from './components/VoiceCallModal';
 import {
   DEFAULT_PRODUCT_IMAGE_URL,
   INITIAL_NOTIFICATIONS,
@@ -94,6 +96,36 @@ function MerchantAppShell() {
 
   const [pendingRp, setPendingRp] = useState(0);
   const [availableRp, setAvailableRp] = useState(0);
+
+  const [voiceVisible, setVoiceVisible] = useState(false);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceSession, setVoiceSession] = useState<ApiVoiceTokenDto | null>(null);
+
+  const startOrderVoiceCall = useCallback(
+    async (orderId?: string) => {
+      if (!orderId) {
+        Alert.alert('Panggilan Belum Tersedia', 'Pilih pesanan aktif terlebih dahulu.');
+        return;
+      }
+      setVoiceVisible(true);
+      setVoiceLoading(true);
+      setVoiceError(null);
+      setVoiceSession(null);
+      try {
+        const token = await api.getOrderVoiceToken(orderId, {
+          notifyPeer: true,
+          targetRole: 'BUYER',
+        });
+        setVoiceSession(token);
+      } catch (err) {
+        setVoiceError((err as Error).message || 'Gagal memulai panggilan suara in-app.');
+      } finally {
+        setVoiceLoading(false);
+      }
+    },
+    [api],
+  );
 
   const syncMerchantLive = useCallback(async () => {
     try {
@@ -376,6 +408,7 @@ function MerchantAppShell() {
             setChatMode('BUYER');
             setRoute('CHAT');
           }}
+          onStartCall={() => void startOrderVoiceCall(selectedOrder.id)}
           onMarkReady={(id) => void handleMarkOrderReady(id)}
           onConfirmSelfPickupPin={(id, pin) => {
             const code = orders.find((o) => o.id === id)?.code ?? id;
@@ -547,6 +580,11 @@ function MerchantAppShell() {
           orderSummary={selectedOrder?.itemsSummary}
           orderAmountRp={selectedOrder?.grossRp}
           onBack={() => setRoute(chatMode === 'BUYER' && selectedOrder ? 'ORDER_DETAIL' : 'SUPPORT')}
+          onStartCall={
+            chatMode === 'BUYER' && selectedOrder
+              ? () => void startOrderVoiceCall(selectedOrder.id)
+              : undefined
+          }
           onFetchMessages={async () => {
             if (chatMode === 'BUYER') {
               if (!selectedOrder) return [];
@@ -651,6 +689,19 @@ function MerchantAppShell() {
           })}
         </View>
       )}
+      {/* In-App Agora VoIP Call Modal */}
+      <VoiceCallModal
+        visible={voiceVisible}
+        session={voiceSession}
+        loading={voiceLoading}
+        error={voiceError}
+        accentColor={t.colors.purple}
+        onClose={() => {
+          setVoiceVisible(false);
+          setVoiceSession(null);
+          setVoiceError(null);
+        }}
+      />
     </View>
   );
 }

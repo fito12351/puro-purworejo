@@ -680,6 +680,7 @@ interface TrackingProps {
   buyerCoord?: LatLng;
   onBack: () => void;
   onOpenChat: () => void;
+  onStartCall?: () => void;
   onCancelOrder?: () => void;
   onOrderCompleted: () => void;
 }
@@ -710,6 +711,7 @@ export function TrackingScreen({
   buyerCoord,
   onBack,
   onOpenChat,
+  onStartCall,
   onCancelOrder,
   onOrderCompleted,
 }: TrackingProps) {
@@ -814,9 +816,13 @@ export function TrackingScreen({
             </Pressable>
             <Pressable
               style={styles.callCircleBtn}
-              onPress={() =>
-                Alert.alert('Hubungi Driver', `Membuka WhatsApp / Telepon ${driverName}...`)
-              }
+              onPress={() => {
+                if (onStartCall) {
+                  onStartCall();
+                } else {
+                  Alert.alert('Hubungi Driver', `Memulai panggilan in-app dengan ${driverName}...`);
+                }
+              }}
             >
               <Ionicons name="call" size={18} color={theme.colors.primaryDark} />
             </Pressable>

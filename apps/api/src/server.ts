@@ -28,6 +28,7 @@ import {
   extractVerificationCodeFromWaText,
 } from './services/reverse-wa.service';
 import { PuroStore, type StoreOrder } from './store/puro-store';
+import { createAgoraVoiceToken } from './services/agora.service';
 
 function estimateDistanceMeters(
   pickup: { lat: number; lng: number },
@@ -484,6 +485,34 @@ export function buildServer(customStore?: PuroStore) {
     store.chats.push(msg);
     io.to(`order:${id}`).emit('chat:message', msg);
     return { success: true, data: msg };
+  });
+
+  app.post('/v1/orders/:id/voice-token', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const order = store.orders.find((o) => o.id === id || o.code === id);
+    if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    try {
+      const voice = createAgoraVoiceToken({
+        orderId: order.id,
+        userId: 'dev-user',
+        ttlSeconds: 900,
+      });
+      return {
+        success: true,
+        data: {
+          ...voice,
+          orderId: order.id,
+          orderCode: order.code,
+          peerName: order.driverName ?? order.merchantName,
+          peerRole: 'DRIVER',
+        },
+      };
+    } catch (err) {
+      return reply.status(503).send({
+        success: false,
+        error: { code: 'VOICE_UNAVAILABLE', message: (err as Error).message },
+      });
+    }
   });
 
   // ==========================================================================

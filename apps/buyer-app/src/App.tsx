@@ -19,6 +19,7 @@ import {
   type ApiAuthUserDto,
   type ApiMerchantDto,
   type ApiProductDto,
+  type ApiVoiceTokenDto,
   type FulfillmentType,
   type LatLng,
   type OrderStatus,
@@ -30,6 +31,7 @@ import {
   SoftyPulseDot,
   SoftyScreenTransition,
 } from './components/SoftyMotion';
+import { VoiceCallModal } from './components/VoiceCallModal';
 import {
   DEFAULT_MENU_IMAGE_URL,
   DEFAULT_MERCHANT_AVATAR_URL,
@@ -365,6 +367,33 @@ function BuyerAppShell() {
 
   const [notifications, setNotifications] = useState<BuyerNotification[]>(INITIAL_NOTIFICATIONS);
   const [history, setHistory] = useState<OrderHistoryEntry[]>([]);
+
+  const [voiceVisible, setVoiceVisible] = useState(false);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceSession, setVoiceSession] = useState<ApiVoiceTokenDto | null>(null);
+
+  const startOrderVoiceCall = useCallback(
+    async (orderId?: string) => {
+      if (!orderId) {
+        Alert.alert('Panggilan Belum Tersedia', 'Order belum tersinkron dengan server.');
+        return;
+      }
+      setVoiceVisible(true);
+      setVoiceLoading(true);
+      setVoiceError(null);
+      setVoiceSession(null);
+      try {
+        const token = await api.getOrderVoiceToken(orderId, { notifyPeer: true });
+        setVoiceSession(token);
+      } catch (err) {
+        setVoiceError((err as Error).message || 'Gagal memulai panggilan suara in-app.');
+      } finally {
+        setVoiceLoading(false);
+      }
+    },
+    [api],
+  );
 
   const [cart, setCart] = useState<Record<string, number>>({});
 
@@ -741,6 +770,7 @@ function BuyerAppShell() {
           buyerCoord={activeOrder.buyerCoord}
           onBack={() => setRoute('ORDERS')}
           onOpenChat={() => setRoute('DRIVER_CHAT')}
+          onStartCall={() => void startOrderVoiceCall(activeOrder.id)}
           onCancelOrder={
             activeOrder.id
               ? () => {
@@ -852,6 +882,7 @@ function BuyerAppShell() {
           orderCode={activeOrder.code}
           driverName={activeOrder.driverName}
           onBack={() => setRoute('TRACKING')}
+          onStartCall={() => void startOrderVoiceCall(activeOrder.id)}
           onFetchMessages={fetchActiveOrderChat}
           onSendMessage={sendActiveOrderChat}
         />
@@ -1156,6 +1187,19 @@ function BuyerAppShell() {
           </View>
         </View>
       </Modal>
+      {/* In-App Agora VoIP Call Modal */}
+      <VoiceCallModal
+        visible={voiceVisible}
+        session={voiceSession}
+        loading={voiceLoading}
+        error={voiceError}
+        accentColor={theme.colors.primary}
+        onClose={() => {
+          setVoiceVisible(false);
+          setVoiceSession(null);
+          setVoiceError(null);
+        }}
+      />
     </View>
   );
 }

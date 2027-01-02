@@ -389,12 +389,14 @@ export function OrderDetailScreen({
   order,
   onBack,
   onOpenChat,
+  onStartCall,
   onConfirmSelfPickupPin,
   onMarkReady,
 }: {
   order: MerchantOrder;
   onBack: () => void;
   onOpenChat: () => void;
+  onStartCall?: () => void;
   onConfirmSelfPickupPin: (orderId: string, pin: string) => void;
   onMarkReady: (orderId: string) => void;
 }) {
@@ -435,10 +437,18 @@ export function OrderDetailScreen({
               <Text style={styles.mutedTiny}>Pembeli</Text>
               <Text style={styles.custName}>{order.customer}</Text>
             </View>
-            <Pressable style={styles.chatPill} onPress={onOpenChat}>
-              <Ionicons name="chatbubble-ellipses" size={15} color="#FFFFFF" />
-              <Text style={styles.chatPillText}>Chat</Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {onStartCall && (
+                <Pressable style={[styles.chatPill, { backgroundColor: t.colors.emeraldDark }]} onPress={onStartCall}>
+                  <Ionicons name="call" size={15} color="#FFFFFF" />
+                  <Text style={styles.chatPillText}>Telp</Text>
+                </Pressable>
+              )}
+              <Pressable style={styles.chatPill} onPress={onOpenChat}>
+                <Ionicons name="chatbubble-ellipses" size={15} color="#FFFFFF" />
+                <Text style={styles.chatPillText}>Chat</Text>
+              </Pressable>
+            </View>
           </View>
 
           <View style={styles.infoGrid}>
