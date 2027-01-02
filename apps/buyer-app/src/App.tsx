@@ -76,6 +76,7 @@ import {
   VoucherScreen,
 } from './screens/SecondaryScreens';
 import { formatRp, theme } from './theme';
+import { signInWithGoogleOAuth } from './utils/googleSignIn';
 
 type Route =
   | 'HOME'
@@ -323,19 +324,36 @@ function BuyerAppShell() {
   }, []);
 
   const handleBuyerGoogleAuth = useCallback(async () => {
-    const googleClientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim();
-    if (!googleClientId) {
-      Alert.alert(
-        'Google Sign-In Siap Aktif',
-        'Tombol Google sudah terhubung ke API /v1/auth/google. Saat ini gunakan masuk/daftar dengan Email dulu sementara Google Cloud Client ID disiapkan.',
-      );
-      return;
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const cfg = await api.getGoogleAuthConfig();
+      const clientId = cfg.clientId ?? process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? null;
+      if (!clientId) {
+        Alert.alert(
+          'Google Sign-In Belum Aktif',
+          'Client ID Google belum dikonfigurasi di server. Gunakan login email di bawah.',
+        );
+        return;
+      }
+      const idToken = await signInWithGoogleOAuth({
+        clientId,
+        callbackUrl: cfg.callbackUrl,
+      });
+      if (!idToken) return;
+      const session = await api.loginGoogle({ idToken, role: 'BUYER' });
+      tokenRef.current = session.accessToken;
+      await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
+      await AsyncStorage.setItem(BUYER_ONBOARDING_KEY, '1');
+      setCurrentUser(session.user);
+      setWaVerified(session.user.phoneVerified);
+      await routeAfterAuth();
+    } catch (err) {
+      setAuthError((err as Error).message || 'Login Google gagal. Silakan coba lagi.');
+    } finally {
+      setAuthLoading(false);
     }
-    Alert.alert(
-      'Google Sign-In',
-      'Membuka autentikasi Google 1-Klik untuk akun Puro Anda...',
-    );
-  }, []);
+  }, [api, routeAfterAuth]);
 
   const handleBuyerLogin = async (email: string, password: string) => {
     setAuthLoading(true);

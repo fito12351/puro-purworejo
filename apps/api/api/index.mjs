@@ -1773,6 +1773,64 @@ function buildPrismaServer(prisma) {
     const session = await buildAuthResponse(user.id);
     return { success: true, data: session };
   });
+  app.get("/v1/auth/google/config", async (request) => {
+    const envOrigin = process.env.PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+    const proto = String(request.headers["x-forwarded-proto"] ?? "https").split(",")[0]?.trim() || "https";
+    const host = String(
+      request.headers["x-forwarded-host"] ?? request.headers.host ?? "puro-api-purworejo.vercel.app"
+    ).split(",")[0]?.trim() || "puro-api-purworejo.vercel.app";
+    const origin = envOrigin || `${proto}://${host}`;
+    return {
+      success: true,
+      data: {
+        clientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+        callbackUrl: `${origin}/v1/auth/google/callback`
+      }
+    };
+  });
+  app.get("/v1/auth/google/callback", async (_request, reply) => {
+    const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Masuk ke Puro</title>
+  <style>
+    body{font-family:system-ui,-apple-system,sans-serif;background:#F6F8F7;color:#101828;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}
+    .card{background:#fff;border:1px solid #E4E7EC;border-radius:20px;padding:24px;max-width:340px;width:100%;box-shadow:0 4px 12px rgba(16,24,40,.06)}
+    .btn{display:inline-block;margin-top:16px;background:#0F663C;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0 0 8px">Menghubungkan ke Puro...</h2>
+    <p id="msg" style="margin:0;color:#667085;font-size:14px">Mengembalikan sesi Google Anda ke aplikasi.</p>
+    <a id="openBtn" class="btn" style="display:none" href="#">Kembali ke Aplikasi Puro</a>
+  </div>
+  <script>
+    (function(){
+      var hashParams = new URLSearchParams(window.location.hash ? window.location.hash.slice(1) : '');
+      var queryParams = new URLSearchParams(window.location.search || '');
+      var idToken = hashParams.get('id_token') || queryParams.get('id_token') || '';
+      var err = hashParams.get('error') || queryParams.get('error') || '';
+      var state = hashParams.get('state') || queryParams.get('state') || '';
+      var allowed = /^(?:exp|exps|puro|puromitra|purodriver):\\/\\//i.test(state);
+      if (!allowed) {
+        document.getElementById('msg').textContent = 'URL pengembalian aplikasi tidak valid. Silakan tutup halaman ini.';
+        return;
+      }
+      var sep = state.indexOf('?') >= 0 ? '&' : '?';
+      var target = state + sep + (idToken ? 'id_token=' + encodeURIComponent(idToken) : 'error=' + encodeURIComponent(err || 'cancelled'));
+      var btn = document.getElementById('openBtn');
+      btn.href = target;
+      btn.style.display = 'inline-block';
+      window.location.replace(target);
+    })();
+  </script>
+</body>
+</html>`;
+    return reply.header("Content-Type", "text/html; charset=utf-8").send(html);
+  });
   app.post("/v1/auth/google", async (request, reply) => {
     const parsed = GoogleAuthSchema.safeParse(request.body);
     if (!parsed.success) {

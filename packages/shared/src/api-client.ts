@@ -358,6 +358,8 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         method: 'POST',
         body,
       }),
+    getGoogleAuthConfig: () =>
+      request<{ clientId: string | null; callbackUrl: string }>('/v1/auth/google/config'),
     loginGoogle: (body: { idToken?: string; email?: string; fullName?: string; role?: UserRole }) =>
       request<ApiAuthSessionDto>('/v1/auth/google', {
         method: 'POST',
