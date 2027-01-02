@@ -1,5 +1,15 @@
-import { RtcRole, RtcTokenBuilder } from 'agora-token';
+import agoraToken from 'agora-token';
 import { deriveAgoraChannelName, deriveAgoraUid } from '@puro/shared';
+
+const { RtcRole, RtcTokenBuilder } = agoraToken;
+
+/** Hard per-call ceiling: 5 minutes (300s) so no call can accidentally stay open overnight. */
+export const MAX_VOICE_CALL_TTL_SECONDS = 300;
+/**
+ * Preventive monthly session cap (max 5 min × 2 participants = 10 participant-min/session).
+ * 850 sessions × 10 min = 8,500 participant-min max (safely below Agora's 10,000 free min/mo).
+ */
+export const MAX_FREE_MONTHLY_VOICE_SESSIONS = 850;
 
 export interface AgoraVoiceTokenResult {
   appId: string;
@@ -25,7 +35,7 @@ export function createAgoraVoiceToken(params: {
     );
   }
 
-  const ttlSeconds = Math.max(60, Math.min(3600, params.ttlSeconds ?? 900));
+  const ttlSeconds = Math.max(60, Math.min(MAX_VOICE_CALL_TTL_SECONDS, params.ttlSeconds ?? MAX_VOICE_CALL_TTL_SECONDS));
   const channelName = deriveAgoraChannelName(params.orderId);
   const uid = deriveAgoraUid(params.userId);
   const token = RtcTokenBuilder.buildTokenWithUid(

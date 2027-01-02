@@ -54,7 +54,11 @@ import {
 import { PrismaWalletLedgerService } from './services/prisma-ledger.service';
 import { createPrivateKycPresignedUrl } from './services/storage.service';
 import { DriverGeoService } from './services/redis.service';
-import { createAgoraVoiceToken } from './services/agora.service';
+import {
+  createAgoraVoiceToken,
+  MAX_FREE_MONTHLY_VOICE_SESSIONS,
+  MAX_VOICE_CALL_TTL_SECONDS,
+} from './services/agora.service';
 
 async function estimateRouteDistanceMeters(
   pickup: { lat: number; lng: number },
@@ -1553,12 +1557,33 @@ export function buildPrismaServer(prisma: PrismaClient) {
       });
     }
 
+    // Preventive monthly quota guard: guarantee usage stays safely below Agora's 10,000 free min/mo
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const monthlySessions = await prisma.chatMessage.count({
+      where: {
+        channel: 'VOICE_CALL',
+        createdAt: { gte: monthStart },
+      },
+    });
+    if (monthlySessions >= MAX_FREE_MONTHLY_VOICE_SESSIONS) {
+      return reply.status(429).send({
+        success: false,
+        error: {
+          code: 'VOICE_QUOTA_PROTECTED',
+          message:
+            'Batas aman kuota telepon gratis bulan ini tercapai (proteksi Rp0). Silakan lanjutkan komunikasi via Chat In-App.',
+        },
+      });
+    }
+
     let voice: ReturnType<typeof createAgoraVoiceToken>;
     try {
       voice = createAgoraVoiceToken({
         orderId: order.id,
         userId: auth.sub,
-        ttlSeconds: 900,
+        ttlSeconds: MAX_VOICE_CALL_TTL_SECONDS,
       });
     } catch (err) {
       return reply.status(503).send({
