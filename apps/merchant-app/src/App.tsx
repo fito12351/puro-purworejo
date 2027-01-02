@@ -593,6 +593,7 @@ function MerchantAppShell() {
                 id: m.id,
                 sender: (m.senderRole === 'MERCHANT' ? 'MERCHANT' : 'OTHER') as 'MERCHANT' | 'OTHER',
                 text: m.body,
+                imageUrl: m.imageUrl ?? undefined,
                 time: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
                 read: true,
               }));
@@ -604,27 +605,45 @@ function MerchantAppShell() {
               id: m.id,
               sender: (m.from === 'USER' ? 'MERCHANT' : 'OTHER') as 'MERCHANT' | 'OTHER',
               text: m.text,
+              imageUrl: m.imageUrl ?? undefined,
               time: m.time,
               read: true,
             }));
           }}
-          onSendMessage={async (text) => {
+          onUploadPhoto={async (photo) => {
+            const uploaded = await api.uploadChatPhoto({
+              scope: chatMode === 'BUYER' ? 'ORDER_CHAT' : 'SUPPORT_CHAT',
+              ...photo,
+            });
+            return uploaded.url;
+          }}
+          onSendMessage={async (text, imageUrl) => {
             if (chatMode === 'BUYER') {
               if (!selectedOrder) return;
-              await api.sendOrderChat(selectedOrder.id, { body: text, senderRole: 'MERCHANT' });
+              await api.sendOrderChat(selectedOrder.id, {
+                body: text,
+                imageUrl,
+                senderRole: 'MERCHANT',
+              });
               return;
             }
             const tickets = await api.getSupportTickets();
             const latest = tickets[0];
             if (latest) {
-              await api.sendSupportMessage(latest.id, text, 'USER');
+              await api.sendSupportMessage(latest.id, text, 'USER', imageUrl);
             } else {
+              const cleanDesc =
+                text.trim().length >= 10
+                  ? text.trim()
+                  : `${text.trim() || 'Lampiran foto bukti mitra'} (via Chat CS Mitra)`;
               await api.createSupportTicket({
                 orderId: selectedOrder?.id,
                 category: 'MERCHANT_ISSUE',
                 priority: 'NORMAL',
                 subject: `Bantuan Mitra: ${storeName}`,
-                description: text.length >= 10 ? text : `${text} (via Chat CS Mitra)`,
+                description: cleanDesc,
+                imageUrl,
+                evidencePhotoUrls: imageUrl ? [imageUrl] : [],
               });
             }
           }}

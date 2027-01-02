@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -25,6 +27,7 @@ import {
   type LatLng,
 } from '@puro/shared';
 import { LeafletMapView } from '../components/LeafletMapView';
+import { pickChatPhotoWithPrompt, type PickedChatPhoto } from '../utils/pickChatPhoto';
 import {
   PROMO_VOUCHERS,
   type BuyerNotification,
@@ -834,15 +837,19 @@ export function LiveChatCsScreen({
   onBack,
   onFetchCsMessages,
   onSendCsMessage,
+  onUploadPhoto,
 }: {
   onBack: () => void;
   onFetchCsMessages?: () => Promise<{ ticketCode: string; messages: ChatMessage[] } | null>;
-  onSendCsMessage?: (text: string) => Promise<void>;
+  onSendCsMessage?: (text: string, imageUrl?: string) => Promise<void>;
+  onUploadPhoto?: (photo: PickedChatPhoto) => Promise<string>;
 }) {
   const insets = useSafeAreaInsets();
   const [ticketCode, setTicketCode] = useState('BARU');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!onFetchCsMessages) return;
@@ -864,16 +871,16 @@ export function LiveChatCsScreen({
     };
   }, [onFetchCsMessages]);
 
-  const sendMsg = (text: string) => {
+  const sendMsg = (text: string, imageUrl?: string) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean && !imageUrl) return;
     setMessages((prev) => [
       ...prev,
-      { id: `u-${Date.now()}`, sender: 'USER', text: clean, time: 'Baru saja', read: true },
+      { id: `u-${Date.now()}`, sender: 'USER', text: clean, imageUrl, time: 'Baru saja', read: true },
     ]);
     setDraft('');
     if (onSendCsMessage) {
-      void onSendCsMessage(clean)
+      void onSendCsMessage(clean, imageUrl)
         .then(() =>
           onFetchCsMessages?.().then((res) => {
             if (res) {
@@ -882,7 +889,24 @@ export function LiveChatCsScreen({
             }
           }),
         )
-        .catch(() => {});
+        .catch(() => {
+          Alert.alert('Gagal Mengirim', 'Periksa koneksi internet Anda lalu coba lagi.');
+        });
+    }
+  };
+
+  const handleAttachPhoto = async () => {
+    if (uploadingPhoto || !onUploadPhoto) return;
+    const picked = await pickChatPhotoWithPrompt('Lampirkan Foto Bukti CS');
+    if (!picked) return;
+    setUploadingPhoto(true);
+    try {
+      const uploadedUrl = await onUploadPhoto(picked);
+      sendMsg(draft.trim() || 'Lampiran foto bukti pesanan', uploadedUrl);
+    } catch (err) {
+      Alert.alert('Gagal Mengunggah Foto', (err as Error).message || 'Silakan coba lagi.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -932,7 +956,18 @@ export function LiveChatCsScreen({
               style={[styles.bubbleWrap, isUser ? styles.bubbleWrapUser : styles.bubbleWrapAgent]}
             >
               <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAgent]}>
-                <Text style={[styles.bubbleText, isUser && { color: '#FFFFFF' }]}>{m.text}</Text>
+                {m.imageUrl ? (
+                  <Pressable onPress={() => setPreviewPhotoUrl(m.imageUrl ?? null)}>
+                    <Image
+                      source={{ uri: m.imageUrl }}
+                      style={{ width: 210, height: 150, borderRadius: 12, marginBottom: 6 }}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ) : null}
+                {m.text ? (
+                  <Text style={[styles.bubbleText, isUser && { color: '#FFFFFF' }]}>{m.text}</Text>
+                ) : null}
                 {m.refundCard && (
                   <View style={styles.refundBox}>
                     <Ionicons name="card-outline" size={16} color={theme.colors.primaryDark} />
@@ -965,9 +1000,14 @@ export function LiveChatCsScreen({
         <View style={styles.composerRow}>
           <Pressable
             style={styles.iconBtn}
-            onPress={() => Alert.alert('Lampirkan Bukti', 'Pilih foto bukti pesanan dari galeri.')}
+            disabled={uploadingPhoto}
+            onPress={() => void handleAttachPhoto()}
           >
-            <Ionicons name="attach" size={20} color={theme.colors.textSecondary} />
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color={theme.colors.primaryDark} />
+            ) : (
+              <Ionicons name="camera-outline" size={20} color={theme.colors.textSecondary} />
+            )}
           </Pressable>
           <TextInput
             value={draft}
@@ -981,6 +1021,35 @@ export function LiveChatCsScreen({
           </Pressable>
         </View>
       </View>
+
+      <Modal
+        visible={previewPhotoUrl !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewPhotoUrl(null)}
+      >
+        <Pressable
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.9)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onPress={() => setPreviewPhotoUrl(null)}
+        >
+          {previewPhotoUrl ? (
+            <Image
+              source={{ uri: previewPhotoUrl }}
+              style={{ width: '100%', height: '78%', borderRadius: 16 }}
+              resizeMode="contain"
+            />
+          ) : null}
+          <Text style={{ color: '#FFFFFF', fontWeight: '700', marginTop: 14 }}>
+            Ketuk di mana saja untuk menutup
+          </Text>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

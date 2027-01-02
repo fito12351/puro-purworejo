@@ -730,6 +730,18 @@ model SupportMessage {
 // 8. PROMO BANNERS & ADMIN AUDIT LOG
 // ----------------------------------------------------------------------------
 
+model ChatMedia {
+  id         String   @id @default(cuid())
+  uploaderId String
+  scope      String   // "ORDER_CHAT" | "SUPPORT_CHAT"
+  mimeType   String   // "image/jpeg" | "image/png" | "image/webp"
+  byteSize   Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([uploaderId, createdAt])
+}
+
 model PromoBanner {
   id        String   @id @default(cuid())
   title     String

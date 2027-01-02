@@ -583,17 +583,29 @@ function BuyerAppShell() {
       id: m.id,
       sender: (m.senderRole === 'BUYER' ? 'USER' : 'AGENT') as 'USER' | 'AGENT',
       text: m.body,
+      imageUrl: m.imageUrl ?? undefined,
       time: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       read: true,
     }));
   }, [api, activeOrder?.id]);
 
   const sendActiveOrderChat = useCallback(
-    async (text: string) => {
+    async (text: string, imageUrl?: string) => {
       if (!activeOrder?.id) return;
-      await api.sendOrderChat(activeOrder.id, { body: text, senderRole: 'BUYER' });
+      await api.sendOrderChat(activeOrder.id, { body: text, imageUrl, senderRole: 'BUYER' });
     },
     [api, activeOrder?.id],
+  );
+
+  const uploadBuyerChatPhoto = useCallback(
+    async (
+      scope: 'ORDER_CHAT' | 'SUPPORT_CHAT',
+      photo: { mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; base64Data: string },
+    ) => {
+      const uploaded = await api.uploadChatPhoto({ scope, ...photo });
+      return uploaded.url;
+    },
+    [api],
   );
 
   const fetchBuyerCsMessages = useCallback(async () => {
@@ -606,24 +618,31 @@ function BuyerAppShell() {
         id: m.id,
         sender: (m.from === 'USER' ? 'USER' : 'AGENT') as 'USER' | 'AGENT',
         text: m.text,
+        imageUrl: m.imageUrl ?? undefined,
         time: m.time,
       })),
     };
   }, [api]);
 
   const sendBuyerCsMessage = useCallback(
-    async (text: string) => {
+    async (text: string, imageUrl?: string) => {
       const tickets = await api.getSupportTickets();
       const latest = tickets[0];
       if (latest) {
-        await api.sendSupportMessage(latest.id, text, 'USER');
+        await api.sendSupportMessage(latest.id, text, 'USER', imageUrl);
       } else {
+        const cleanDesc =
+          text.trim().length >= 10
+            ? text.trim()
+            : `${text.trim() || 'Lampiran foto bukti'} (via Live Chat CS)`;
         await api.createSupportTicket({
           orderId: activeOrder?.id,
           category: 'ORDER_ISSUE',
           priority: 'NORMAL',
           subject: 'Bantuan Live Chat Pembeli',
-          description: text.length >= 10 ? text : `${text} (via Live Chat CS)`,
+          description: cleanDesc,
+          imageUrl,
+          evidencePhotoUrls: imageUrl ? [imageUrl] : [],
         });
       }
     },
@@ -885,6 +904,7 @@ function BuyerAppShell() {
           onStartCall={() => void startOrderVoiceCall(activeOrder.id)}
           onFetchMessages={fetchActiveOrderChat}
           onSendMessage={sendActiveOrderChat}
+          onUploadPhoto={(photo) => uploadBuyerChatPhoto('ORDER_CHAT', photo)}
         />
       )}
 
@@ -899,6 +919,7 @@ function BuyerAppShell() {
           onBack={() => setRoute('SUPPORT')}
           onFetchCsMessages={fetchBuyerCsMessages}
           onSendCsMessage={sendBuyerCsMessage}
+          onUploadPhoto={(photo) => uploadBuyerChatPhoto('SUPPORT_CHAT', photo)}
         />
       )}
 

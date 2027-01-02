@@ -147,6 +147,13 @@ export interface ApiChatMessageDto {
   createdAt: string;
 }
 
+export interface ApiUploadedChatPhotoDto {
+  id: string;
+  url: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  byteSize: number;
+}
+
 export interface ApiSupportTicketDto {
   id: string;
   code: string;
@@ -157,7 +164,13 @@ export interface ApiSupportTicketDto {
   priority: TicketPriority;
   subject: string;
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
-  messages: Array<{ id: string; from: 'USER' | 'CS'; text: string; time: string }>;
+  messages: Array<{
+    id: string;
+    from: 'USER' | 'CS';
+    text: string;
+    imageUrl?: string | null;
+    time: string;
+  }>;
   createdAt: string;
 }
 
@@ -447,9 +460,23 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       request<ApiChatMessageDto[]>(`/v1/orders/${encodeURIComponent(orderId)}/chat`),
     sendOrderChat: (
       orderId: string,
-      body: { body: string; senderRole?: 'BUYER' | 'MERCHANT' | 'DRIVER'; senderName?: string },
+      body: {
+        body: string;
+        imageUrl?: string;
+        senderRole?: 'BUYER' | 'MERCHANT' | 'DRIVER';
+        senderName?: string;
+      },
     ) =>
       request<ApiChatMessageDto>(`/v1/orders/${encodeURIComponent(orderId)}/chat`, {
+        method: 'POST',
+        body,
+      }),
+    uploadChatPhoto: (body: {
+      scope: 'ORDER_CHAT' | 'SUPPORT_CHAT';
+      mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+      base64Data: string;
+    }) =>
+      request<ApiUploadedChatPhotoDto>('/v1/uploads/chat-photo', {
         method: 'POST',
         body,
       }),
@@ -604,16 +631,29 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       priority?: TicketPriority;
       subject: string;
       description: string;
+      evidencePhotoUrls?: string[];
+      imageUrl?: string;
     }) =>
       request<ApiSupportTicketDto>('/v1/support/tickets', {
         method: 'POST',
         body,
       }),
-    sendSupportMessage: (ticketId: string, text: string, from: 'USER' | 'CS' = 'USER') =>
-      request<{ id: string; from: 'USER' | 'CS'; text: string; time: string }>(
-        `/v1/support/tickets/${encodeURIComponent(ticketId)}/messages`,
-        { method: 'POST', body: { text, from } },
-      ),
+    sendSupportMessage: (
+      ticketId: string,
+      text: string,
+      from: 'USER' | 'CS' = 'USER',
+      imageUrl?: string,
+    ) =>
+      request<{
+        id: string;
+        from: 'USER' | 'CS';
+        text: string;
+        imageUrl?: string | null;
+        time: string;
+      }>(`/v1/support/tickets/${encodeURIComponent(ticketId)}/messages`, {
+        method: 'POST',
+        body: { text, from, imageUrl },
+      }),
 
     // Web Admin (Puro Command)
     getAdminDashboard: () => request<ApiAdminDashboardDto>('/v1/admin/dashboard'),

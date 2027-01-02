@@ -12,6 +12,7 @@ import {
   PricingQuoteSchema,
   RouteRequestSchema,
   type SystemConfig,
+  UploadChatPhotoSchema,
   WithdrawRequestSchema,
 } from '@puro/shared';
 import {
@@ -29,6 +30,7 @@ import {
 } from './services/reverse-wa.service';
 import { PuroStore, type StoreOrder } from './store/puro-store';
 import { createAgoraVoiceToken } from './services/agora.service';
+import { decodeAndValidateChatPhoto, isSafeMediaUrl } from './services/storage.service';
 
 function estimateDistanceMeters(
   pickup: { lat: number; lng: number },
@@ -41,7 +43,7 @@ function estimateDistanceMeters(
 }
 
 export function buildServer(customStore?: PuroStore) {
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, bodyLimit: 3 * 1024 * 1024 });
   const store = customStore ?? new PuroStore();
 
   app.register(cors, { origin: true });
@@ -465,7 +467,53 @@ export function buildServer(customStore?: PuroStore) {
     return { success: true, data: store.chats.filter((c) => c.orderId === id) };
   });
 
-  app.post('/v1/orders/:id/chat', async (request) => {
+  app.post('/v1/uploads/chat-photo', async (request, reply) => {
+    const parsed = UploadChatPhotoSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_UPLOAD_PAYLOAD', details: parsed.error.flatten() },
+      });
+    }
+    let decoded: ReturnType<typeof decodeAndValidateChatPhoto>;
+    try {
+      decoded = decodeAndValidateChatPhoto(parsed.data.base64Data, parsed.data.mimeType);
+    } catch (err) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_IMAGE', message: (err as Error).message },
+      });
+    }
+    const id = `cm_${randomUUID().replace(/-/g, '')}`;
+    store.chatMedia.set(id, {
+      id,
+      mimeType: decoded.mimeType,
+      data: decoded.buffer,
+      byteSize: decoded.byteSize,
+    });
+    return reply.status(201).send({
+      success: true,
+      data: {
+        id,
+        url: `/v1/media/chat/${id}`,
+        mimeType: decoded.mimeType,
+        byteSize: decoded.byteSize,
+      },
+    });
+  });
+
+  app.get('/v1/media/chat/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const media = store.chatMedia.get(id);
+    if (!media) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    return reply
+      .header('Content-Type', media.mimeType)
+      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(media.data);
+  });
+
+  app.post('/v1/orders/:id/chat', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as {
       senderRole?: 'BUYER' | 'MERCHANT' | 'DRIVER';
@@ -473,13 +521,17 @@ export function buildServer(customStore?: PuroStore) {
       body?: string;
       imageUrl?: string;
     };
+    const imageUrl = body.imageUrl?.trim() || undefined;
+    if (imageUrl && !isSafeMediaUrl(imageUrl)) {
+      return reply.status(400).send({ success: false, error: { code: 'INVALID_MEDIA_URL' } });
+    }
     const msg = {
       id: randomUUID(),
       orderId: id,
       senderRole: body.senderRole ?? 'BUYER',
       senderName: body.senderName ?? 'Fito Pratama',
       body: body.body ?? '',
-      imageUrl: body.imageUrl,
+      imageUrl,
       createdAt: new Date().toISOString(),
     };
     store.chats.push(msg);
@@ -990,6 +1042,7 @@ export function buildServer(customStore?: PuroStore) {
           id: randomUUID(),
           from: 'USER' as const,
           text: parsed.data.description,
+          imageUrl: parsed.data.imageUrl ?? parsed.data.evidencePhotoUrls[0] ?? null,
           time: 'Baru saja',
         },
       ],
@@ -1002,13 +1055,22 @@ export function buildServer(customStore?: PuroStore) {
 
   app.post('/v1/support/tickets/:id/messages', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { from?: 'USER' | 'CS'; text?: string };
+    const body = (request.body ?? {}) as {
+      from?: 'USER' | 'CS';
+      text?: string;
+      imageUrl?: string;
+    };
     const ticket = store.tickets.find((t) => t.id === id || t.code === id);
     if (!ticket) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    const imageUrl = body.imageUrl?.trim() || undefined;
+    if (imageUrl && !isSafeMediaUrl(imageUrl)) {
+      return reply.status(400).send({ success: false, error: { code: 'INVALID_MEDIA_URL' } });
+    }
     const msg = {
       id: randomUUID(),
       from: body.from ?? 'USER',
       text: body.text ?? '',
+      imageUrl: imageUrl ?? null,
       time: 'Baru saja',
     };
     ticket.messages.push(msg);

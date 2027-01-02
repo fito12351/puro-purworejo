@@ -22,6 +22,7 @@ export interface DriverChatMsg {
   time: string;
   read?: boolean;
   isProofPhoto?: boolean;
+  imageUrl?: string;
 }
 
 export const WEEKLY_DRIVER_INCOME = [

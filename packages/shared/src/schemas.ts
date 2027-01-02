@@ -110,11 +110,35 @@ export const PublicDeleteAccountRequestSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
+export const ChatPhotoScopeEnum = z.enum(['ORDER_CHAT', 'SUPPORT_CHAT']);
+export const ChatPhotoMimeTypeEnum = z.enum(['image/jpeg', 'image/png', 'image/webp']);
+
+export const UploadChatPhotoSchema = z.object({
+  scope: ChatPhotoScopeEnum.default('ORDER_CHAT'),
+  mimeType: ChatPhotoMimeTypeEnum,
+  base64Data: z.string().min(32).max(2_400_000),
+});
+
+export const SafeMediaUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine(
+    (val) =>
+      val.startsWith('https://') ||
+      val.startsWith('http://localhost') ||
+      val.startsWith('http://127.0.0.1') ||
+      val.startsWith('/v1/media/chat/'),
+    'URL media tidak valid',
+  );
+
 export const CreateSupportTicketSchema = z.object({
   orderId: z.string().min(1).optional(),
   category: TicketCategoryEnum,
   priority: TicketPriorityEnum.default('NORMAL'),
   subject: z.string().min(4).max(120),
   description: z.string().min(10).max(2000),
-  evidencePhotoUrls: z.array(z.string().url()).max(5).default([]),
+  evidencePhotoUrls: z.array(SafeMediaUrlSchema).max(5).default([]),
+  imageUrl: SafeMediaUrlSchema.optional(),
 });

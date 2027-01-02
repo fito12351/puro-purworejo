@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +24,7 @@ import {
   type LatLng,
 } from '@puro/shared';
 import { DriverLeafletMap } from '../components/DriverLeafletMap';
+import { pickChatPhotoWithPrompt, type PickedChatPhoto } from '../utils/pickChatPhoto';
 import { SoftyPressable, SoftyPulseDot, SoftyRadarRings } from '../components/SoftyMotion';
 import { type DriverChatMsg } from '../data/driverData';
 import { driverTheme as t, formatRp } from '../theme';
@@ -634,6 +638,7 @@ export function DriverChatProofScreen({
   onStartCall,
   onFetchMessages,
   onSendMessage,
+  onUploadPhoto,
 }: {
   orderCode?: string;
   buyerName?: string;
@@ -641,11 +646,14 @@ export function DriverChatProofScreen({
   onBack: () => void;
   onStartCall?: () => void;
   onFetchMessages?: () => Promise<DriverChatMsg[]>;
-  onSendMessage?: (text: string) => Promise<void>;
+  onSendMessage?: (text: string, imageUrl?: string) => Promise<void>;
+  onUploadPhoto?: (photo: PickedChatPhoto) => Promise<string>;
 }) {
   const insets = useSafeAreaInsets();
   const [msgs, setMsgs] = useState<DriverChatMsg[]>([]);
   const [draft, setDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!onFetchMessages) return;
@@ -665,25 +673,43 @@ export function DriverChatProofScreen({
     };
   }, [onFetchMessages]);
 
-  const send = (text: string, isProofPhoto = false) => {
+  const send = (text: string, imageUrl?: string) => {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean && !imageUrl) return;
     setMsgs((prev) => [
       ...prev,
       {
         id: `m-${Date.now()}`,
         sender: 'DRIVER',
         text: clean,
+        imageUrl,
         time: 'Baru saja',
         read: true,
-        isProofPhoto,
+        isProofPhoto: Boolean(imageUrl),
       },
     ]);
     setDraft('');
     if (onSendMessage) {
-      void onSendMessage(clean)
+      void onSendMessage(clean, imageUrl)
         .then(() => onFetchMessages?.().then((live) => live.length > 0 && setMsgs(live)))
-        .catch(() => {});
+        .catch(() => {
+          Alert.alert('Gagal Mengirim', 'Periksa koneksi internet Anda lalu coba lagi.');
+        });
+    }
+  };
+
+  const handleAttachPhoto = async () => {
+    if (uploadingPhoto || !onUploadPhoto) return;
+    const picked = await pickChatPhotoWithPrompt('Kirim Foto Bukti Pengantaran');
+    if (!picked) return;
+    setUploadingPhoto(true);
+    try {
+      const uploadedUrl = await onUploadPhoto(picked);
+      send(draft.trim() || 'Foto bukti serah terima paket terlampir.', uploadedUrl);
+    } catch (err) {
+      Alert.alert('Gagal Mengunggah Foto', (err as Error).message || 'Silakan coba lagi.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -734,13 +760,23 @@ export function DriverChatProofScreen({
               }}
             >
               <View style={[styles.bubble, isDriver ? styles.bubbleMe : styles.bubbleOther]}>
-                {m.isProofPhoto && (
+                {m.imageUrl ? (
+                  <Pressable onPress={() => setPreviewPhotoUrl(m.imageUrl ?? null)}>
+                    <Image
+                      source={{ uri: m.imageUrl }}
+                      style={{ width: 210, height: 150, borderRadius: 12, marginBottom: 6 }}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ) : m.isProofPhoto ? (
                   <View style={styles.proofChip}>
                     <Ionicons name="camera" size={14} color={t.colors.emeraldDark} />
                     <Text style={styles.proofChipText}>Foto Bukti Pengantaran Terlampir</Text>
                   </View>
-                )}
-                <Text style={[styles.bubbleText, isDriver && { color: '#FFFFFF' }]}>{m.text}</Text>
+                ) : null}
+                {m.text ? (
+                  <Text style={[styles.bubbleText, isDriver && { color: '#FFFFFF' }]}>{m.text}</Text>
+                ) : null}
                 <Text style={[styles.bubbleTime, isDriver && { color: '#D1FADF' }]}>{m.time}</Text>
               </View>
             </View>
@@ -763,9 +799,14 @@ export function DriverChatProofScreen({
         <View style={styles.composerRow}>
           <Pressable
             style={styles.iconBtn}
-            onPress={() => send('Foto bukti serah terima paket telah diunggah.', true)}
+            disabled={uploadingPhoto}
+            onPress={() => void handleAttachPhoto()}
           >
-            <Ionicons name="camera-outline" size={20} color={t.colors.emeraldDark} />
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color={t.colors.emeraldDark} />
+            ) : (
+              <Ionicons name="camera-outline" size={20} color={t.colors.emeraldDark} />
+            )}
           </Pressable>
           <TextInput
             value={draft}
@@ -779,6 +820,35 @@ export function DriverChatProofScreen({
           </Pressable>
         </View>
       </View>
+
+      <Modal
+        visible={previewPhotoUrl !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewPhotoUrl(null)}
+      >
+        <Pressable
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.9)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onPress={() => setPreviewPhotoUrl(null)}
+        >
+          {previewPhotoUrl ? (
+            <Image
+              source={{ uri: previewPhotoUrl }}
+              style={{ width: '100%', height: '78%', borderRadius: 16 }}
+              resizeMode="contain"
+            />
+          ) : null}
+          <Text style={{ color: '#FFFFFF', fontWeight: '700', marginTop: 14 }}>
+            Ketuk di mana saja untuk menutup
+          </Text>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

@@ -23,6 +23,7 @@ import {
   type SystemConfig,
   type UserRole,
   UpdateProductSchema,
+  UploadChatPhotoSchema,
   WithdrawRequestSchema,
 } from '@puro/shared';
 import {
@@ -52,7 +53,12 @@ import {
   verifyPassword,
 } from './services/auth.service';
 import { PrismaWalletLedgerService } from './services/prisma-ledger.service';
-import { createPrivateKycPresignedUrl } from './services/storage.service';
+import {
+  createPrivateKycPresignedUrl,
+  decodeAndValidateChatPhoto,
+  isSafeMediaUrl,
+  uploadPublicChatPhotoToSupabase,
+} from './services/storage.service';
 import { DriverGeoService } from './services/redis.service';
 import {
   createAgoraVoiceToken,
@@ -90,7 +96,10 @@ function mapServiceByCategory(category: string): 'PURO_FOOD' | 'PURO_MART' {
 }
 
 export function buildPrismaServer(prisma: PrismaClient) {
-  const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+  const app = Fastify({
+    logger: process.env.NODE_ENV !== 'test',
+    bodyLimit: 3 * 1024 * 1024,
+  });
   const ledger = new PrismaWalletLedgerService(prisma);
   const geo = new DriverGeoService();
   const orderIdempotency = new Map<string, unknown>();
@@ -1481,13 +1490,119 @@ export function buildPrismaServer(prisma: PrismaClient) {
     };
   });
 
+  app.post('/v1/uploads/chat-photo', async (request, reply) => {
+    const auth = requireAuth(request, reply);
+    if (!auth) return;
+
+    const parsed = UploadChatPhotoSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'INVALID_UPLOAD_PAYLOAD',
+          message: 'Format upload foto tidak valid (maks 1,5 MB, JPG/PNG/WebP).',
+          details: parsed.error.flatten(),
+        },
+      });
+    }
+
+    let decoded: ReturnType<typeof decodeAndValidateChatPhoto>;
+    try {
+      decoded = decodeAndValidateChatPhoto(parsed.data.base64Data, parsed.data.mimeType);
+    } catch (err) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_IMAGE', message: (err as Error).message },
+      });
+    }
+
+    const mediaId = `cm_${randomUUID().replace(/-/g, '')}`;
+    const objectKey = `chat/${parsed.data.scope.toLowerCase()}/${mediaId}.${decoded.extension}`;
+    const supabasePublicUrl = await uploadPublicChatPhotoToSupabase(
+      objectKey,
+      decoded.buffer,
+      decoded.mimeType,
+    );
+
+    if (supabasePublicUrl) {
+      return reply.status(201).send({
+        success: true,
+        data: {
+          id: mediaId,
+          url: supabasePublicUrl,
+          mimeType: decoded.mimeType,
+          byteSize: decoded.byteSize,
+        },
+      });
+    }
+
+    await prisma.chatMedia.create({
+      data: {
+        id: mediaId,
+        uploaderId: auth.sub,
+        scope: parsed.data.scope,
+        mimeType: decoded.mimeType,
+        byteSize: decoded.byteSize,
+        data: new Uint8Array(decoded.buffer),
+      },
+    });
+
+    const envOrigin = process.env.PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+    const proto =
+      String(request.headers['x-forwarded-proto'] ?? 'https')
+        .split(',')[0]
+        ?.trim() || 'https';
+    const host =
+      String(
+        request.headers['x-forwarded-host'] ??
+          request.headers.host ??
+          'puro-api-purworejo.vercel.app',
+      )
+        .split(',')[0]
+        ?.trim() || 'puro-api-purworejo.vercel.app';
+    const origin = envOrigin || `${proto}://${host}`;
+
+    return reply.status(201).send({
+      success: true,
+      data: {
+        id: mediaId,
+        url: `${origin}/v1/media/chat/${mediaId}`,
+        mimeType: decoded.mimeType,
+        byteSize: decoded.byteSize,
+      },
+    });
+  });
+
+  app.get('/v1/media/chat/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+      return reply.status(400).send({ success: false, error: { code: 'INVALID_MEDIA_ID' } });
+    }
+    const media = await prisma.chatMedia.findUnique({ where: { id } });
+    if (!media) {
+      return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    }
+    return reply
+      .header('Content-Type', media.mimeType)
+      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(Buffer.from(media.data));
+  });
+
   app.post('/v1/orders/:id/chat', async (request, reply) => {
     const auth = requireAuth(request, reply);
     if (!auth) return;
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { body?: string; imageUrl?: string; channel?: string };
     const text = (body.body ?? '').trim();
-    if (!text && !body.imageUrl) {
+    const imageUrl = body.imageUrl?.trim() || undefined;
+    if (imageUrl && !isSafeMediaUrl(imageUrl)) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_MEDIA_URL', message: 'URL gambar tidak valid.' },
+      });
+    }
+    if (!text && !imageUrl) {
       return reply.status(400).send({ success: false, error: { code: 'EMPTY_MESSAGE', message: 'Pesan tidak boleh kosong.' } });
     }
     const order = await prisma.order.findFirst({
@@ -1508,7 +1623,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
         senderId: auth.sub,
         channel: body.channel ?? 'BUYER_DRIVER',
         body: text,
-        imageUrl: body.imageUrl,
+        imageUrl,
       },
       include: { sender: { select: { fullName: true, roles: true } } },
     });
@@ -2736,6 +2851,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
           id: m.id,
           from: m.isAdmin ? 'CS' : 'USER',
           text: m.body,
+          imageUrl: m.imageUrl,
           time: m.createdAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
         })),
         createdAt: t.createdAt.toISOString(),
@@ -2751,6 +2867,13 @@ export function buildPrismaServer(prisma: PrismaClient) {
       return reply.status(400).send({ success: false, error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } });
     }
     const role: PrismaUserRole = auth.roles[0] ?? 'BUYER';
+    const initialImageUrl = parsed.data.imageUrl ?? parsed.data.evidencePhotoUrls[0];
+    const evidencePhotoUrls = Array.from(
+      new Set([
+        ...parsed.data.evidencePhotoUrls,
+        ...(parsed.data.imageUrl ? [parsed.data.imageUrl] : []),
+      ]),
+    );
     const created = await prisma.supportTicket.create({
       data: {
         ticketCode: `CS-${Date.now().toString().slice(-6)}`,
@@ -2761,9 +2884,14 @@ export function buildPrismaServer(prisma: PrismaClient) {
         priority: parsed.data.priority,
         subject: parsed.data.subject,
         description: parsed.data.description,
-        evidencePhotoUrls: parsed.data.evidencePhotoUrls,
+        evidencePhotoUrls,
         messages: {
-          create: { senderId: auth.sub, body: parsed.data.description, isAdmin: false },
+          create: {
+            senderId: auth.sub,
+            body: parsed.data.description,
+            imageUrl: initialImageUrl,
+            isAdmin: false,
+          },
         },
       },
       include: { messages: true },
@@ -2777,7 +2905,13 @@ export function buildPrismaServer(prisma: PrismaClient) {
       priority: created.priority,
       subject: created.subject,
       status: created.status,
-      messages: created.messages.map((m) => ({ id: m.id, from: 'USER' as const, text: m.body, time: 'Baru saja' })),
+      messages: created.messages.map((m) => ({
+        id: m.id,
+        from: 'USER' as const,
+        text: m.body,
+        imageUrl: m.imageUrl,
+        time: 'Baru saja',
+      })),
       createdAt: created.createdAt.toISOString(),
     };
     io.to('admin:ops').emit('support:ticket:new', dto);
@@ -2788,12 +2922,42 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply);
     if (!auth) return;
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { text?: string };
+    const body = (request.body ?? {}) as { text?: string; imageUrl?: string };
+    const text = (body.text ?? '').trim();
+    const imageUrl = body.imageUrl?.trim() || undefined;
+    if (imageUrl && !isSafeMediaUrl(imageUrl)) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_MEDIA_URL', message: 'URL gambar tidak valid.' },
+      });
+    }
+    if (!text && !imageUrl) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'EMPTY_MESSAGE', message: 'Pesan atau foto lampiran tidak boleh kosong.' },
+      });
+    }
     const isAdmin = auth.roles.includes('ADMIN') || auth.roles.includes('SUPER_ADMIN');
-    const created = await prisma.supportMessage.create({
-      data: { ticketId: id, senderId: auth.sub, body: body.text ?? '', isAdmin },
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id },
+      select: { id: true, reporterId: true },
     });
-    const dto = { id: created.id, from: isAdmin ? 'CS' : 'USER', text: created.body, time: 'Baru saja' };
+    if (!ticket) {
+      return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    }
+    if (!isAdmin && ticket.reporterId !== auth.sub) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+    }
+    const created = await prisma.supportMessage.create({
+      data: { ticketId: id, senderId: auth.sub, body: text, imageUrl, isAdmin },
+    });
+    const dto = {
+      id: created.id,
+      from: isAdmin ? 'CS' : 'USER',
+      text: created.body,
+      imageUrl: created.imageUrl,
+      time: 'Baru saja',
+    };
     io.to(`ticket:${id}`).emit('support:message', dto);
     return { success: true, data: dto };
   });

@@ -159,7 +159,13 @@ export interface StoreSupportTicket {
   priority: TicketPriority;
   subject: string;
   status: 'OPEN' | 'RESOLVED';
-  messages: Array<{ id: string; from: 'USER' | 'CS'; text: string; time: string }>;
+  messages: Array<{
+    id: string;
+    from: 'USER' | 'CS';
+    text: string;
+    imageUrl?: string | null;
+    time: string;
+  }>;
   createdAt: string;
 }
 
@@ -230,6 +236,10 @@ export class PuroStore {
   promos: StorePromo[] = [];
   auditLogs: StoreAuditLog[] = [];
   chats: StoreChatMsg[] = [];
+  readonly chatMedia = new Map<
+    string,
+    { id: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: Buffer; byteSize: number }
+  >();
 
   constructor(ledger = new WalletLedgerService()) {
     this.ledger = ledger;

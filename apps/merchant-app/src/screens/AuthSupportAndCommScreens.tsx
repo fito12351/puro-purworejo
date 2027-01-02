@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +25,7 @@ import {
   type LatLng,
 } from '@puro/shared';
 import { MerchantPinMap } from '../components/MerchantPinMap';
+import { pickChatPhotoWithPrompt, type PickedChatPhoto } from '../utils/pickChatPhoto';
 import {
   type MerchantChatMessage,
   type MerchantNotification,
@@ -710,6 +713,7 @@ export function ChatMitraScreen({
   onStartCall,
   onFetchMessages,
   onSendMessage,
+  onUploadPhoto,
 }: {
   mode: 'BUYER' | 'CS';
   orderCode?: string;
@@ -719,11 +723,14 @@ export function ChatMitraScreen({
   onBack: () => void;
   onStartCall?: () => void;
   onFetchMessages?: () => Promise<MerchantChatMessage[]>;
-  onSendMessage?: (text: string) => Promise<void>;
+  onSendMessage?: (text: string, imageUrl?: string) => Promise<void>;
+  onUploadPhoto?: (photo: PickedChatPhoto) => Promise<string>;
 }) {
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<MerchantChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!onFetchMessages) return;
@@ -743,18 +750,37 @@ export function ChatMitraScreen({
     };
   }, [onFetchMessages]);
 
-  const sendMsg = (txt: string) => {
+  const sendMsg = (txt: string, imageUrl?: string) => {
     const clean = txt.trim();
-    if (!clean) return;
+    if (!clean && !imageUrl) return;
     setMessages((prev) => [
       ...prev,
-      { id: `m-${Date.now()}`, sender: 'MERCHANT', text: clean, time: 'Baru saja', read: true },
+      { id: `m-${Date.now()}`, sender: 'MERCHANT', text: clean, imageUrl, time: 'Baru saja', read: true },
     ]);
     setDraft('');
     if (onSendMessage) {
-      void onSendMessage(clean)
+      void onSendMessage(clean, imageUrl)
         .then(() => onFetchMessages?.().then((live) => live.length > 0 && setMessages(live)))
-        .catch(() => {});
+        .catch(() => {
+          Alert.alert('Gagal Mengirim', 'Periksa koneksi internet Anda lalu coba lagi.');
+        });
+    }
+  };
+
+  const handleAttachPhoto = async () => {
+    if (uploadingPhoto || !onUploadPhoto) return;
+    const picked = await pickChatPhotoWithPrompt(
+      mode === 'BUYER' ? 'Kirim Foto Pesanan' : 'Lampirkan Foto Bukti CS',
+    );
+    if (!picked) return;
+    setUploadingPhoto(true);
+    try {
+      const uploadedUrl = await onUploadPhoto(picked);
+      sendMsg(draft.trim() || (mode === 'BUYER' ? 'Foto pesanan terlampir' : 'Lampiran foto bukti mitra'), uploadedUrl);
+    } catch (err) {
+      Alert.alert('Gagal Mengunggah Foto', (err as Error).message || 'Silakan coba lagi.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -817,7 +843,18 @@ export function ChatMitraScreen({
               style={[styles.bubbleWrap, isMe ? { justifyContent: 'flex-end' } : { justifyContent: 'flex-start' }]}
             >
               <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleOther]}>
-                <Text style={[styles.bubbleText, isMe && { color: '#FFFFFF' }]}>{m.text}</Text>
+                {m.imageUrl ? (
+                  <Pressable onPress={() => setPreviewPhotoUrl(m.imageUrl ?? null)}>
+                    <Image
+                      source={{ uri: m.imageUrl }}
+                      style={{ width: 210, height: 150, borderRadius: 12, marginBottom: 6 }}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ) : null}
+                {m.text ? (
+                  <Text style={[styles.bubbleText, isMe && { color: '#FFFFFF' }]}>{m.text}</Text>
+                ) : null}
                 <Text style={[styles.bubbleTime, isMe && { color: '#E9D8FD' }]}>{m.time}</Text>
               </View>
             </View>
@@ -838,6 +875,17 @@ export function ChatMitraScreen({
           ))}
         </ScrollView>
         <View style={styles.composerRow}>
+          <Pressable
+            style={styles.iconBtn}
+            disabled={uploadingPhoto}
+            onPress={() => void handleAttachPhoto()}
+          >
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color={t.colors.purple} />
+            ) : (
+              <Ionicons name="camera-outline" size={20} color={t.colors.purple} />
+            )}
+          </Pressable>
           <TextInput
             value={draft}
             onChangeText={setDraft}
@@ -850,6 +898,35 @@ export function ChatMitraScreen({
           </Pressable>
         </View>
       </View>
+
+      <Modal
+        visible={previewPhotoUrl !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewPhotoUrl(null)}
+      >
+        <Pressable
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.9)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onPress={() => setPreviewPhotoUrl(null)}
+        >
+          {previewPhotoUrl ? (
+            <Image
+              source={{ uri: previewPhotoUrl }}
+              style={{ width: '100%', height: '78%', borderRadius: 16 }}
+              resizeMode="contain"
+            />
+          ) : null}
+          <Text style={{ color: '#FFFFFF', fontWeight: '700', marginTop: 14 }}>
+            Ketuk di mana saja untuk menutup
+          </Text>
+        </Pressable>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

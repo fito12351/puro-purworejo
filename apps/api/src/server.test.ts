@@ -235,4 +235,81 @@ describe('Puro End-to-End REST API Lifecycle', () => {
 
     await app.close();
   });
+
+  it('uploads validated chat photos, serves immutable binary, and attaches to order & support chats', async () => {
+    const app = buildServer();
+    const tinyPngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    // Reject disguised HTML payload
+    const badRes = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads/chat-photo',
+      payload: {
+        scope: 'ORDER_CHAT',
+        mimeType: 'image/jpeg',
+        base64Data: Buffer.from('<script>alert(1)</script>').toString('base64'),
+      },
+    });
+    expect(badRes.statusCode).toBe(400);
+
+    // Upload valid PNG
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: '/v1/uploads/chat-photo',
+      payload: {
+        scope: 'ORDER_CHAT',
+        mimeType: 'image/png',
+        base64Data: tinyPngBase64,
+      },
+    });
+    expect(uploadRes.statusCode).toBe(201);
+    const uploaded = uploadRes.json().data as { id: string; url: string; mimeType: string; byteSize: number };
+    expect(uploaded.mimeType).toBe('image/png');
+    expect(uploaded.url).toContain('/v1/media/chat/');
+
+    // Fetch immutable media binary
+    const mediaRes = await app.inject({ method: 'GET', url: uploaded.url });
+    expect(mediaRes.statusCode).toBe(200);
+    expect(mediaRes.headers['content-type']).toContain('image/png');
+    expect(mediaRes.headers['x-content-type-options']).toBe('nosniff');
+
+    // Attach to Order Chat
+    const orderChatRes = await app.inject({
+      method: 'POST',
+      url: '/v1/orders/ord-test-1/chat',
+      payload: { body: 'Patokan pagar hijau', imageUrl: uploaded.url, senderRole: 'BUYER' },
+    });
+    expect(orderChatRes.statusCode).toBe(200);
+    expect(orderChatRes.json().data.imageUrl).toBe(uploaded.url);
+
+    // Attach to Support Ticket & Reply
+    const ticketRes = await app.inject({
+      method: 'POST',
+      url: '/v1/support/tickets',
+      payload: {
+        category: 'ORDER_ISSUE',
+        priority: 'NORMAL',
+        subject: 'Bukti foto pesanan',
+        description: 'Lampiran foto bukti pesanan rusak saat diterima.',
+        imageUrl: uploaded.url,
+      },
+    });
+    expect(ticketRes.statusCode).toBe(201);
+    const ticket = ticketRes.json().data as {
+      id: string;
+      messages: Array<{ imageUrl?: string | null }>;
+    };
+    expect(ticket.messages[0]?.imageUrl).toBe(uploaded.url);
+
+    const replyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/support/tickets/${ticket.id}/messages`,
+      payload: { from: 'CS', text: 'Terima kasih, foto bukti kami terima.', imageUrl: uploaded.url },
+    });
+    expect(replyRes.statusCode).toBe(200);
+    expect(replyRes.json().data.imageUrl).toBe(uploaded.url);
+
+    await app.close();
+  });
 });

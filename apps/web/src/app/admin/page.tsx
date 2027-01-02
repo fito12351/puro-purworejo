@@ -13,6 +13,7 @@ import {
   Eye,
   Headphones,
   History,
+  ImagePlus,
   Landmark,
   Lock,
   LogOut,
@@ -110,7 +111,7 @@ interface TicketItem {
   driver: string;
   priority: 'URGENT' | 'NORMAL';
   status: 'OPEN' | 'RESOLVED';
-  messages: Array<{ from: 'USER' | 'CS'; text: string; time: string }>;
+  messages: Array<{ from: 'USER' | 'CS'; text: string; imageUrl?: string | null; time: string }>;
 }
 
 function rp(n: number): string {
@@ -428,7 +429,12 @@ export default function PuroAdminPage() {
         driver: '-',
         priority: t.priority === 'URGENT' || t.priority === 'HIGH' ? 'URGENT' : 'NORMAL',
         status: t.status === 'RESOLVED' || t.status === 'CLOSED' ? 'RESOLVED' : 'OPEN',
-        messages: t.messages.map((m) => ({ from: m.from, text: m.text, time: m.time })),
+        messages: t.messages.map((m) => ({
+          from: m.from,
+          text: m.text,
+          imageUrl: m.imageUrl ?? null,
+          time: m.time,
+        })),
       }));
       setTickets(mappedTickets);
       if (mappedTickets[0]) {
@@ -673,6 +679,9 @@ export default function PuroAdminPage() {
     }
   };
 
+  const [csUploadingPhoto, setCsUploadingPhoto] = useState(false);
+  const csPhotoInputRef = useRef<HTMLInputElement | null>(null);
+
   const handleSendCsReply = async () => {
     const clean = csReply.trim();
     if (!clean || !selectedTicket) return;
@@ -682,6 +691,47 @@ export default function PuroAdminPage() {
       void loadLiveAdminData();
     } catch (err) {
       notify(`Gagal kirim balasan CS: ${(err as Error).message}`);
+    }
+  };
+
+  const handleUploadCsPhoto = async (file: File) => {
+    if (!selectedTicket) return;
+    if (file.size > 1_500_000) {
+      notify('Ukuran foto maksimal 1,5 MB (JPG/PNG/WebP).');
+      return;
+    }
+    const allowedMime =
+      file.type === 'image/png'
+        ? 'image/png'
+        : file.type === 'image/webp'
+          ? 'image/webp'
+          : 'image/jpeg';
+    setCsUploadingPhoto(true);
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ''));
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadChatPhoto({
+        scope: 'SUPPORT_CHAT',
+        mimeType: allowedMime,
+        base64Data,
+      });
+      await api.sendSupportMessage(
+        selectedTicket.id,
+        csReply.trim() || 'Lampiran foto dari CS Puro',
+        'CS',
+        uploaded.url,
+      );
+      setCsReply('');
+      void loadLiveAdminData();
+    } catch (err) {
+      notify(`Gagal unggah foto CS: ${(err as Error).message}`);
+    } finally {
+      setCsUploadingPhoto(false);
+      if (csPhotoInputRef.current) csPhotoInputRef.current.value = '';
     }
   };
 
@@ -1914,7 +1964,29 @@ export default function PuroAdminPage() {
                           fontSize: 13,
                         }}
                       >
-                        <div>{m.text}</div>
+                        {m.imageUrl && (
+                          <a
+                            href={m.imageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ display: 'block', marginBottom: m.text ? 8 : 0 }}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={m.imageUrl}
+                              alt="Lampiran chat CS"
+                              style={{
+                                maxWidth: 240,
+                                maxHeight: 180,
+                                borderRadius: 10,
+                                border: '1.5px solid rgba(23,38,32,0.2)',
+                                objectFit: 'cover',
+                                display: 'block',
+                              }}
+                            />
+                          </a>
+                        )}
+                        {m.text && <div>{m.text}</div>}
                         <div style={{ fontSize: 10.5, opacity: 0.75, marginTop: 4, textAlign: 'right' }}>
                           {m.time}
                         </div>
@@ -1924,15 +1996,35 @@ export default function PuroAdminPage() {
 
                   <div style={{ display: 'flex', gap: 8, paddingTop: 10, borderTop: '1px solid #E4E7EC' }}>
                     <input
+                      ref={csPhotoInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleUploadCsPhoto(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-ghost"
+                      disabled={csUploadingPhoto}
+                      title="Kirim lampiran foto"
+                      onClick={() => csPhotoInputRef.current?.click()}
+                    >
+                      <ImagePlus size={16} />
+                      {csUploadingPhoto ? 'Mengunggah...' : 'Foto'}
+                    </button>
+                    <input
                       value={csReply}
                       onChange={(e) => setCsReply(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSendCsReply();
+                        if (e.key === 'Enter') void handleSendCsReply();
                       }}
                       placeholder="Balas pelapor secara real-time..."
                       style={{ flex: 1, padding: '9px 12px', borderRadius: 10, border: '1px solid #d0d5dd', fontSize: 13 }}
                     />
-                    <button type="button" className="admin-btn admin-btn-green" onClick={handleSendCsReply}>
+                    <button type="button" className="admin-btn admin-btn-green" onClick={() => void handleSendCsReply()}>
                       <Send size={15} /> Kirim
                     </button>
                   </div>

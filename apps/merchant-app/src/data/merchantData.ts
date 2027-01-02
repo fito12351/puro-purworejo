@@ -62,6 +62,7 @@ export interface MerchantChatMessage {
   text: string;
   time: string;
   read?: boolean;
+  imageUrl?: string;
 }
 
 export const DEFAULT_PRODUCT_IMAGE_URL =

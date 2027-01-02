@@ -542,13 +542,23 @@ function DriverAppShell() {
               id: m.id,
               sender: (m.senderRole === 'DRIVER' ? 'DRIVER' : 'BUYER') as 'DRIVER' | 'BUYER',
               text: m.body,
+              imageUrl: m.imageUrl ?? undefined,
+              isProofPhoto: Boolean(m.imageUrl),
               time: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
               read: true,
             }));
           }}
-          onSendMessage={async (text) => {
+          onUploadPhoto={async (photo) => {
+            const uploaded = await api.uploadChatPhoto({ scope: 'ORDER_CHAT', ...photo });
+            return uploaded.url;
+          }}
+          onSendMessage={async (text, imageUrl) => {
             if (!activeOrder) return;
-            await api.sendOrderChat(activeOrder.id, { body: text, senderRole: 'DRIVER' });
+            await api.sendOrderChat(activeOrder.id, {
+              body: text,
+              imageUrl,
+              senderRole: 'DRIVER',
+            });
           }}
         />
       )}
