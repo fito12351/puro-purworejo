@@ -451,6 +451,16 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         `/v1/orders/${encodeURIComponent(orderId)}/sandbox-pay`,
         { method: 'POST', body: {} },
       ),
+    syncOrderPaymentStatus: (orderId: string) =>
+      request<{
+        orderId: string;
+        paymentStatus: 'PENDING' | 'PAID' | 'EXPIRED' | 'FAILED' | 'COD_DUE' | 'REFUNDED';
+        orderStatus: OrderStatus;
+        syncedFromMidtrans?: boolean;
+      }>(`/v1/orders/${encodeURIComponent(orderId)}/sync-payment`, {
+        method: 'POST',
+        body: {},
+      }),
     cancelOrder: (orderId: string) =>
       request<ApiOrderDto>(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, {
         method: 'POST',

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ManualAdminPayoutAdapter, WalletLedgerService } from './ledger.service';
-import { verifyMidtransSignature } from './midtrans.service';
+import { verifyMidtransSignature, verifyMidtransSignatureAny } from './midtrans.service';
 import { assertOrderTransition } from './order-state-machine.service';
 import { extractVerificationCodeFromWaText } from './reverse-wa.service';
 
@@ -122,6 +122,24 @@ describe('Midtrans SHA-512, Reverse WA Rp0 & Order State Machine', () => {
         serverKey,
       ),
     ).toBe(false);
+
+    // Midtrans Multiple Server Keys: webhook ditandatangani dengan dedicated Signature Secret Key
+    const webhookSecret = 'test-webhook-secret-key-01';
+    const webhookSig = createHash('sha512')
+      .update(`PURO-00220025000.00${webhookSecret}`)
+      .digest('hex');
+    expect(
+      verifyMidtransSignatureAny(
+        {
+          order_id: 'PURO-002',
+          status_code: '200',
+          gross_amount: '25000.00',
+          signature_key: webhookSig,
+          transaction_status: 'settlement',
+        },
+        [webhookSecret, serverKey],
+      ),
+    ).toBe(true);
   });
 
   it('mengekstrak kode Reverse WA Verification Rp0 dan mengunci pembatalan pembeli', () => {

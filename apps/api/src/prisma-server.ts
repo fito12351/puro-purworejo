@@ -32,12 +32,14 @@ import {
 } from './services/order-state-machine.service';
 import {
   createMidtransSnapTransaction,
+  fetchMidtransTransactionStatus,
   getMidtransServerKey,
+  getMidtransWebhookSecrets,
   isMidtransProduction,
   mapMidtransStatusToPaymentStatus,
   type MidtransWebhookPayload,
   signMidtransWebhookPayload,
-  verifyMidtransSignature,
+  verifyMidtransSignatureAny,
 } from './services/midtrans.service';
 import {
   createReverseWaChallenge,
@@ -1389,7 +1391,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN', message: 'Anda tidak berhak membayar order ini.' } });
     }
     const gross = `${order.grandTotalRp}.00`;
-    const serverKey = getMidtransServerKey();
+    const serverKey = getMidtransWebhookSecrets()[0] ?? getMidtransServerKey();
     const signature_key = signMidtransWebhookPayload({
       orderId: order.orderCode,
       statusCode: '200',
@@ -1409,6 +1411,161 @@ export function buildPrismaServer(prisma: PrismaClient) {
       },
     });
     return reply.status(res.statusCode).send(res.json());
+  });
+
+  app.post('/v1/orders/:id/sync-payment', async (request, reply) => {
+    const auth = requireAuth(request, reply);
+    if (!auth) return;
+    const { id } = request.params as { id: string };
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ id }, { orderCode: id }] },
+      include: {
+        buyer: { select: { fullName: true } },
+        merchant: { select: { id: true, name: true } },
+        driver: { select: { id: true, user: { select: { fullName: true } } } },
+        items: true,
+        payment: true,
+      },
+    });
+    if (!order) {
+      return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Order tidak ditemukan.' } });
+    }
+    if (order.buyerId !== auth.sub && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+    }
+    if (order.paymentStatus === 'PAID' || order.paymentMethod === 'COD') {
+      return {
+        success: true,
+        data: {
+          orderId: order.id,
+          paymentStatus: order.paymentStatus,
+          orderStatus: order.status,
+          syncedFromMidtrans: false,
+        },
+      };
+    }
+
+    const remote = await fetchMidtransTransactionStatus(order.orderCode);
+    if (!remote?.transaction_status) {
+      return {
+        success: true,
+        data: {
+          orderId: order.id,
+          paymentStatus: order.paymentStatus,
+          orderStatus: order.status,
+          syncedFromMidtrans: false,
+        },
+      };
+    }
+
+    const mapped = mapMidtransStatusToPaymentStatus(remote.transaction_status, remote.fraud_status);
+    if (mapped === 'PAID') {
+      const incomingGrossRp = Math.round(Number(remote.gross_amount));
+      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'AMOUNT_MISMATCH', message: 'Nominal status Midtrans tidak cocok dengan total order.' },
+        });
+      }
+      const nextStatus: OrderStatus =
+        order.status === 'PENDING_PAYMENT'
+          ? order.serviceType === 'PURO_KIRIM'
+            ? 'SEARCHING_DRIVER'
+            : 'WAITING_MERCHANT'
+          : (order.status as OrderStatus);
+      if (order.status === 'PENDING_PAYMENT') {
+        assertOrderTransition(order.status as OrderStatus, nextStatus, 'ADMIN');
+      }
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: { id: order.id, paymentStatus: { not: 'PAID' } },
+          data: { paymentStatus: 'PAID', paidAt: new Date(), status: nextStatus },
+        });
+        if (claimed.count === 0) return null;
+        if (order.payment) {
+          await tx.payment.update({
+            where: { id: order.payment.id },
+            data: {
+              status: 'PAID',
+              paidAt: new Date(),
+              midtransTransactionId: remote.transaction_id ?? undefined,
+              paymentType: remote.payment_type ?? undefined,
+              rawWebhookPayloadJson: remote as unknown as object,
+            },
+          });
+        }
+        return tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          include: {
+            buyer: { select: { fullName: true } },
+            merchant: { select: { id: true, name: true } },
+            driver: { select: { id: true, user: { select: { fullName: true } } } },
+            items: true,
+            payment: true,
+          },
+        });
+      });
+      if (updated) {
+        emitOrderChange(toOrderDto(updated));
+        return {
+          success: true,
+          data: {
+            orderId: updated.id,
+            paymentStatus: 'PAID',
+            orderStatus: updated.status,
+            syncedFromMidtrans: true,
+          },
+        };
+      }
+    }
+
+    if ((mapped === 'EXPIRED' || mapped === 'FAILED') && order.status === 'PENDING_PAYMENT') {
+      const cancelled = await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: mapped,
+          status: 'CANCELLED',
+          cancelReason: mapped === 'EXPIRED' ? 'Pembayaran Midtrans kedaluwarsa' : 'Pembayaran ditolak/dibatalkan',
+          cancelledBy: 'ADMIN',
+          cancelledAt: new Date(),
+          payment: order.payment
+            ? {
+                update: {
+                  status: mapped,
+                  rawWebhookPayloadJson: remote as unknown as object,
+                },
+              }
+            : undefined,
+        },
+        include: {
+          buyer: { select: { fullName: true } },
+          merchant: { select: { id: true, name: true } },
+          driver: { select: { id: true, user: { select: { fullName: true } } } },
+          items: true,
+          payment: true,
+        },
+      });
+      emitOrderChange(toOrderDto(cancelled));
+      return {
+        success: true,
+        data: {
+          orderId: cancelled.id,
+          paymentStatus: mapped,
+          orderStatus: cancelled.status,
+          syncedFromMidtrans: true,
+        },
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        orderId: order.id,
+        paymentStatus: order.paymentStatus,
+        orderStatus: order.status,
+        syncedFromMidtrans: true,
+      },
+    };
   });
 
   app.post('/v1/orders/:id/cancel', async (request, reply) => {
@@ -1770,8 +1927,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
   // ==========================================================================
   app.post('/v1/webhooks/midtrans', async (request, reply) => {
     const payload = request.body as MidtransWebhookPayload;
-    const serverKey = getMidtransServerKey();
-    if (!verifyMidtransSignature(payload, serverKey)) {
+    if (!verifyMidtransSignatureAny(payload, getMidtransWebhookSecrets())) {
       return reply.status(403).send({
         success: false,
         error: { code: 'INVALID_SIGNATURE', message: 'Signature SHA-512 Midtrans tidak valid.' },

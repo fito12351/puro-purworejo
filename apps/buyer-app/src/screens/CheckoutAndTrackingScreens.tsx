@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Rect } from 'react-native-svg';
+import { WebView } from 'react-native-webview';
 import {
   calculateOrderBreakdown,
   canUseCod,
@@ -505,12 +508,15 @@ export function CheckoutScreen({
 }
 
 /* ============================================================================
- * SCREEN 9: PEMBAYARAN MIDTRANS QRIS (Stitch PembayaranQRIS.html)
+ * SCREEN 9: PEMBAYARAN MIDTRANS SNAP (QRIS / E-WALLET / VA)
  * ============================================================================ */
 interface QrisProps {
+  orderCode?: string;
   amountRp: number;
   merchantName: string;
+  midtransRedirectUrl?: string | null;
   onBack: () => void;
+  onSyncPaymentStatus?: () => Promise<string>;
   onPaymentConfirmed: () => void;
 }
 
@@ -531,14 +537,19 @@ const QR_MATRIX: ReadonlyArray<ReadonlyArray<number>> = [
 ];
 
 export function QrisPaymentScreen({
+  orderCode,
   amountRp,
   merchantName,
+  midtransRedirectUrl,
   onBack,
+  onSyncPaymentStatus,
   onPaymentConfirmed,
 }: QrisProps) {
   const insets = useSafeAreaInsets();
   const [secondsLeft, setSecondsLeft] = useState(872); // 14:32
   const [guideOpen, setGuideOpen] = useState(true);
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [webLoading, setWebLoading] = useState(true);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -547,8 +558,155 @@ export function QrisPaymentScreen({
     return () => clearInterval(id);
   }, []);
 
+  const handleManualSync = useCallback(
+    async (silent = false) => {
+      if (!onSyncPaymentStatus) {
+        onPaymentConfirmed();
+        return;
+      }
+      if (!silent) setCheckingStatus(true);
+      try {
+        const status = await onSyncPaymentStatus();
+        if (!silent && status === 'PENDING') {
+          Alert.alert(
+            'Menunggu Pembayaran',
+            'Pembayaran belum terdeteksi lunas di Midtrans. Selesaikan pembayaran terlebih dahulu lalu cek kembali.',
+          );
+        } else if (!silent && (status === 'EXPIRED' || status === 'FAILED')) {
+          Alert.alert(
+            'Pembayaran Kedaluwarsa / Dibatalkan',
+            'Transaksi Midtrans tidak selesai. Silakan buat pesanan ulang.',
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          Alert.alert('Gagal Cek Status', (err as Error).message || 'Periksa koneksi internet Anda.');
+        }
+      } finally {
+        if (!silent) setCheckingStatus(false);
+      }
+    },
+    [onPaymentConfirmed, onSyncPaymentStatus],
+  );
+
+  // Auto-poll status Midtrans setiap 4 detik saat Snap WebView aktif
+  useEffect(() => {
+    if (!midtransRedirectUrl || !onSyncPaymentStatus) return;
+    const id = setInterval(() => {
+      void handleManualSync(true);
+    }, 4_000);
+    return () => clearInterval(id);
+  }, [midtransRedirectUrl, onSyncPaymentStatus, handleManualSync]);
+
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
+
+  // Mode Live Midtrans Snap (Sandbox maupun Production) — WebView langsung ke halaman bayar resmi
+  if (midtransRedirectUrl) {
+    return (
+      <View style={styles.root}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+          <Pressable style={styles.iconBtn} onPress={onBack}>
+            <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
+          </Pressable>
+          <View style={{ flex: 1, marginHorizontal: 8 }}>
+            <Text style={styles.topTitle}>Pembayaran Midtrans</Text>
+            <Text style={{ fontSize: 11, color: theme.colors.textMuted }} numberOfLines={1}>
+              {orderCode ? `${orderCode} · ` : ''}
+              {formatRp(amountRp)} · {mm}:{ss}
+            </Text>
+          </View>
+          <Pressable
+            style={styles.iconBtn}
+            onPress={() => void Linking.openURL(midtransRedirectUrl)}
+          >
+            <Ionicons name="open-outline" size={19} color={theme.colors.ink} />
+          </Pressable>
+        </View>
+
+        <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+          {webLoading && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                zIndex: 5,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#FFFFFF',
+                gap: 10,
+              }}
+            >
+              <ActivityIndicator size="large" color={theme.colors.primary} />
+              <Text style={{ fontSize: 13, fontWeight: '700', color: theme.colors.textSecondary }}>
+                Membuka halaman pembayaran Midtrans...
+              </Text>
+            </View>
+          )}
+          <WebView
+            source={{ uri: midtransRedirectUrl }}
+            javaScriptEnabled
+            domStorageEnabled
+            onLoadEnd={() => setWebLoading(false)}
+            onNavigationStateChange={(nav) => {
+              const url = nav.url || '';
+              if (
+                url.includes('payment=done') ||
+                url.includes('transaction_status=settlement') ||
+                url.includes('status_code=200')
+              ) {
+                void handleManualSync(true);
+              }
+            }}
+            onShouldStartLoadWithRequest={(req) => {
+              const url = req.url || '';
+              if (
+                url.startsWith('gojek://') ||
+                url.startsWith('shopeeid://') ||
+                url.startsWith('dana://') ||
+                url.startsWith('ovo://') ||
+                url.startsWith('intent://')
+              ) {
+                void Linking.openURL(url).catch(() => {});
+                return false;
+              }
+              return true;
+            }}
+          />
+        </View>
+
+        <View
+          style={{
+            backgroundColor: '#FFFFFF',
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.border,
+            paddingHorizontal: 14,
+            paddingTop: 10,
+            paddingBottom: Math.max(insets.bottom, 12),
+            gap: 8,
+          }}
+        >
+          <Pressable
+            style={[styles.qrisPrimaryBtn, checkingStatus && { opacity: 0.7 }]}
+            disabled={checkingStatus}
+            onPress={() => void handleManualSync(false)}
+          >
+            {checkingStatus ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+            )}
+            <Text style={styles.qrisPrimaryText}>
+              {checkingStatus ? 'Mengecek Status Midtrans...' : 'Saya Sudah Bayar · Cek Status'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>

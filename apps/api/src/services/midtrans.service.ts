@@ -11,6 +11,16 @@ export interface MidtransWebhookPayload {
   fraud_status?: string;
 }
 
+export interface MidtransStatusApiResponse {
+  status_code?: string;
+  order_id?: string;
+  gross_amount?: string;
+  transaction_status?: string;
+  transaction_id?: string;
+  payment_type?: string;
+  fraud_status?: string;
+}
+
 export function isMidtransProduction(): boolean {
   return process.env.MIDTRANS_IS_PRODUCTION === 'true';
 }
@@ -22,6 +32,19 @@ export function getMidtransServerKey(): string {
     throw new Error('MIDTRANS_SERVER_KEY wajib diset saat MIDTRANS_IS_PRODUCTION=true!');
   }
   return 'SB-Mid-server-dev';
+}
+
+/**
+ * Midtrans Multiple Server Keys memisahkan Server Key (untuk API) dan Signature Secret Key
+ * (`MIDTRANS_WEBHOOK_SECRET`) untuk menandatangani webhook SHA-512.
+ * Kembalikan daftar secret yang sah agar kompatibel dengan sistem baru maupun akun legacy.
+ */
+export function getMidtransWebhookSecrets(): string[] {
+  const secrets = new Set<string>();
+  const dedicated = process.env.MIDTRANS_WEBHOOK_SECRET?.trim();
+  if (dedicated) secrets.add(dedicated);
+  secrets.add(getMidtransServerKey());
+  return Array.from(secrets);
 }
 
 export function signMidtransWebhookPayload(params: {
@@ -36,7 +59,7 @@ export function signMidtransWebhookPayload(params: {
 
 /**
  * Verifikasi wajib SHA-512 Midtrans:
- * SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY)
+ * SHA512(order_id + status_code + gross_amount + secretKey)
  */
 export function verifyMidtransSignature(
   payload: MidtransWebhookPayload,
@@ -56,6 +79,13 @@ export function verifyMidtransSignature(
   return timingSafeEqual(a, b);
 }
 
+export function verifyMidtransSignatureAny(
+  payload: MidtransWebhookPayload,
+  secrets: ReadonlyArray<string>,
+): boolean {
+  return secrets.some((secret) => verifyMidtransSignature(payload, secret));
+}
+
 export function mapMidtransStatusToPaymentStatus(
   txStatus: string,
   fraudStatus?: string,
@@ -69,9 +99,16 @@ export function mapMidtransStatusToPaymentStatus(
   return 'PENDING';
 }
 
+export function hasRealMidtransServerKey(): boolean {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  return Boolean(
+    serverKey && serverKey !== 'SB-Mid-server-dev' && !serverKey.includes('REPLACE'),
+  );
+}
+
 /**
  * Membuat transaksi Midtrans Snap asli saat MIDTRANS_SERVER_KEY aktif.
- * Jika masih dalam mode Sandbox tanpa key real, mengembalikan token sandbox
+ * Jika masih dalam mode dev tanpa key real, mengembalikan token sandbox
  * yang dapat diselesaikan via endpoint sandbox-pay (tetap melalui webhook SHA-512).
  */
 export async function createMidtransSnapTransaction(params: {
@@ -82,12 +119,7 @@ export async function createMidtransSnapTransaction(params: {
   customerPhone?: string | null;
 }): Promise<{ snapToken: string; redirectUrl: string | null; isLiveMidtrans: boolean }> {
   const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
-  const hasRealKey =
-    Boolean(serverKey) &&
-    serverKey !== 'SB-Mid-server-dev' &&
-    !serverKey!.includes('REPLACE');
-
-  if (!hasRealKey) {
+  if (!hasRealMidtransServerKey() || !serverKey) {
     return {
       snapToken: `snap-sandbox-${params.orderCode}`,
       redirectUrl: null,
@@ -99,6 +131,9 @@ export async function createMidtransSnapTransaction(params: {
     ? 'https://app.midtrans.com/snap/v1/transactions'
     : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
 
+  const webBase = (process.env.PUBLIC_WEB_URL ?? 'https://puro-purworejo.vercel.app')
+    .trim()
+    .replace(/\/+$/, '');
   const auth = Buffer.from(`${serverKey}:`).toString('base64');
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -117,11 +152,15 @@ export async function createMidtransSnapTransaction(params: {
         email: params.customerEmail ?? 'pembeli@puro.id',
         phone: params.customerPhone ?? '6281200000000',
       },
+      callbacks: {
+        finish: `${webBase}/?payment=done&order_id=${encodeURIComponent(params.orderCode)}`,
+      },
     }),
   });
 
   if (!res.ok) {
-    throw new Error(`Midtrans Snap gagal (HTTP ${res.status})`);
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Midtrans Snap gagal (HTTP ${res.status})${errText ? `: ${errText.slice(0, 140)}` : ''}`);
   }
 
   const json = (await res.json()) as { token: string; redirect_url?: string };
@@ -130,4 +169,32 @@ export async function createMidtransSnapTransaction(params: {
     redirectUrl: json.redirect_url ?? null,
     isLiveMidtrans: true,
   };
+}
+
+/**
+ * Menarik status pembayaran langsung dari Midtrans Core API `/v2/{order_id}/status`
+ * sebagai backup aktif selain webhook (butuh izin Core API: Read).
+ */
+export async function fetchMidtransTransactionStatus(
+  orderCode: string,
+): Promise<MidtransStatusApiResponse | null> {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  if (!hasRealMidtransServerKey() || !serverKey) return null;
+
+  const base = isMidtransProduction()
+    ? 'https://api.midtrans.com'
+    : 'https://api.sandbox.midtrans.com';
+  const auth = Buffer.from(`${serverKey}:`).toString('base64');
+  const res = await fetch(`${base}/v2/${encodeURIComponent(orderCode)}/status`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Basic ${auth}`,
+    },
+  });
+
+  if (!res.ok) return null;
+  const json = (await res.json()) as MidtransStatusApiResponse;
+  if (json.status_code === '404') return null;
+  return json;
 }

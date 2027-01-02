@@ -702,6 +702,13 @@ function getMidtransServerKey() {
   }
   return "SB-Mid-server-dev";
 }
+function getMidtransWebhookSecrets() {
+  const secrets = /* @__PURE__ */ new Set();
+  const dedicated = process.env.MIDTRANS_WEBHOOK_SECRET?.trim();
+  if (dedicated) secrets.add(dedicated);
+  secrets.add(getMidtransServerKey());
+  return Array.from(secrets);
+}
 function signMidtransWebhookPayload(params) {
   const raw = `${params.orderId}${params.statusCode}${params.grossAmount}${params.serverKey}`;
   return createHash("sha512").update(raw).digest("hex");
@@ -719,6 +726,9 @@ function verifyMidtransSignature(payload, serverKey) {
   if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
+function verifyMidtransSignatureAny(payload, secrets) {
+  return secrets.some((secret) => verifyMidtransSignature(payload, secret));
+}
 function mapMidtransStatusToPaymentStatus(txStatus, fraudStatus) {
   if (txStatus === "settlement") return "PAID";
   if (txStatus === "capture") {
@@ -728,10 +738,15 @@ function mapMidtransStatusToPaymentStatus(txStatus, fraudStatus) {
   if (txStatus === "deny" || txStatus === "cancel") return "FAILED";
   return "PENDING";
 }
+function hasRealMidtransServerKey() {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  return Boolean(
+    serverKey && serverKey !== "SB-Mid-server-dev" && !serverKey.includes("REPLACE")
+  );
+}
 async function createMidtransSnapTransaction(params) {
   const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
-  const hasRealKey = Boolean(serverKey) && serverKey !== "SB-Mid-server-dev" && !serverKey.includes("REPLACE");
-  if (!hasRealKey) {
+  if (!hasRealMidtransServerKey() || !serverKey) {
     return {
       snapToken: `snap-sandbox-${params.orderCode}`,
       redirectUrl: null,
@@ -739,6 +754,7 @@ async function createMidtransSnapTransaction(params) {
     };
   }
   const endpoint = isMidtransProduction() ? "https://app.midtrans.com/snap/v1/transactions" : "https://app.sandbox.midtrans.com/snap/v1/transactions";
+  const webBase = (process.env.PUBLIC_WEB_URL ?? "https://puro-purworejo.vercel.app").trim().replace(/\/+$/, "");
   const auth = Buffer.from(`${serverKey}:`).toString("base64");
   const res = await fetch(endpoint, {
     method: "POST",
@@ -756,11 +772,15 @@ async function createMidtransSnapTransaction(params) {
         first_name: params.customerName,
         email: params.customerEmail ?? "pembeli@puro.id",
         phone: params.customerPhone ?? "6281200000000"
+      },
+      callbacks: {
+        finish: `${webBase}/?payment=done&order_id=${encodeURIComponent(params.orderCode)}`
       }
     })
   });
   if (!res.ok) {
-    throw new Error(`Midtrans Snap gagal (HTTP ${res.status})`);
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Midtrans Snap gagal (HTTP ${res.status})${errText ? `: ${errText.slice(0, 140)}` : ""}`);
   }
   const json = await res.json();
   return {
@@ -768,6 +788,23 @@ async function createMidtransSnapTransaction(params) {
     redirectUrl: json.redirect_url ?? null,
     isLiveMidtrans: true
   };
+}
+async function fetchMidtransTransactionStatus(orderCode) {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  if (!hasRealMidtransServerKey() || !serverKey) return null;
+  const base = isMidtransProduction() ? "https://api.midtrans.com" : "https://api.sandbox.midtrans.com";
+  const auth = Buffer.from(`${serverKey}:`).toString("base64");
+  const res = await fetch(`${base}/v2/${encodeURIComponent(orderCode)}/status`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Basic ${auth}`
+    }
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (json.status_code === "404") return null;
+  return json;
 }
 
 // src/services/reverse-wa.service.ts
@@ -2411,7 +2448,7 @@ function buildPrismaServer(prisma) {
       return reply.status(403).send({ success: false, error: { code: "FORBIDDEN", message: "Anda tidak berhak membayar order ini." } });
     }
     const gross = `${order.grandTotalRp}.00`;
-    const serverKey = getMidtransServerKey();
+    const serverKey = getMidtransWebhookSecrets()[0] ?? getMidtransServerKey();
     const signature_key = signMidtransWebhookPayload({
       orderId: order.orderCode,
       statusCode: "200",
@@ -2431,6 +2468,149 @@ function buildPrismaServer(prisma) {
       }
     });
     return reply.status(res.statusCode).send(res.json());
+  });
+  app.post("/v1/orders/:id/sync-payment", async (request, reply) => {
+    const auth = requireAuth(request, reply);
+    if (!auth) return;
+    const { id } = request.params;
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ id }, { orderCode: id }] },
+      include: {
+        buyer: { select: { fullName: true } },
+        merchant: { select: { id: true, name: true } },
+        driver: { select: { id: true, user: { select: { fullName: true } } } },
+        items: true,
+        payment: true
+      }
+    });
+    if (!order) {
+      return reply.status(404).send({ success: false, error: { code: "NOT_FOUND", message: "Order tidak ditemukan." } });
+    }
+    if (order.buyerId !== auth.sub && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({ success: false, error: { code: "FORBIDDEN" } });
+    }
+    if (order.paymentStatus === "PAID" || order.paymentMethod === "COD") {
+      return {
+        success: true,
+        data: {
+          orderId: order.id,
+          paymentStatus: order.paymentStatus,
+          orderStatus: order.status,
+          syncedFromMidtrans: false
+        }
+      };
+    }
+    const remote = await fetchMidtransTransactionStatus(order.orderCode);
+    if (!remote?.transaction_status) {
+      return {
+        success: true,
+        data: {
+          orderId: order.id,
+          paymentStatus: order.paymentStatus,
+          orderStatus: order.status,
+          syncedFromMidtrans: false
+        }
+      };
+    }
+    const mapped = mapMidtransStatusToPaymentStatus(remote.transaction_status, remote.fraud_status);
+    if (mapped === "PAID") {
+      const incomingGrossRp = Math.round(Number(remote.gross_amount));
+      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: "AMOUNT_MISMATCH", message: "Nominal status Midtrans tidak cocok dengan total order." }
+        });
+      }
+      const nextStatus = order.status === "PENDING_PAYMENT" ? order.serviceType === "PURO_KIRIM" ? "SEARCHING_DRIVER" : "WAITING_MERCHANT" : order.status;
+      if (order.status === "PENDING_PAYMENT") {
+        assertOrderTransition(order.status, nextStatus, "ADMIN");
+      }
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: { id: order.id, paymentStatus: { not: "PAID" } },
+          data: { paymentStatus: "PAID", paidAt: /* @__PURE__ */ new Date(), status: nextStatus }
+        });
+        if (claimed.count === 0) return null;
+        if (order.payment) {
+          await tx.payment.update({
+            where: { id: order.payment.id },
+            data: {
+              status: "PAID",
+              paidAt: /* @__PURE__ */ new Date(),
+              midtransTransactionId: remote.transaction_id ?? void 0,
+              paymentType: remote.payment_type ?? void 0,
+              rawWebhookPayloadJson: remote
+            }
+          });
+        }
+        return tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          include: {
+            buyer: { select: { fullName: true } },
+            merchant: { select: { id: true, name: true } },
+            driver: { select: { id: true, user: { select: { fullName: true } } } },
+            items: true,
+            payment: true
+          }
+        });
+      });
+      if (updated) {
+        emitOrderChange(toOrderDto(updated));
+        return {
+          success: true,
+          data: {
+            orderId: updated.id,
+            paymentStatus: "PAID",
+            orderStatus: updated.status,
+            syncedFromMidtrans: true
+          }
+        };
+      }
+    }
+    if ((mapped === "EXPIRED" || mapped === "FAILED") && order.status === "PENDING_PAYMENT") {
+      const cancelled = await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: mapped,
+          status: "CANCELLED",
+          cancelReason: mapped === "EXPIRED" ? "Pembayaran Midtrans kedaluwarsa" : "Pembayaran ditolak/dibatalkan",
+          cancelledBy: "ADMIN",
+          cancelledAt: /* @__PURE__ */ new Date(),
+          payment: order.payment ? {
+            update: {
+              status: mapped,
+              rawWebhookPayloadJson: remote
+            }
+          } : void 0
+        },
+        include: {
+          buyer: { select: { fullName: true } },
+          merchant: { select: { id: true, name: true } },
+          driver: { select: { id: true, user: { select: { fullName: true } } } },
+          items: true,
+          payment: true
+        }
+      });
+      emitOrderChange(toOrderDto(cancelled));
+      return {
+        success: true,
+        data: {
+          orderId: cancelled.id,
+          paymentStatus: mapped,
+          orderStatus: cancelled.status,
+          syncedFromMidtrans: true
+        }
+      };
+    }
+    return {
+      success: true,
+      data: {
+        orderId: order.id,
+        paymentStatus: order.paymentStatus,
+        orderStatus: order.status,
+        syncedFromMidtrans: true
+      }
+    };
   });
   app.post("/v1/orders/:id/cancel", async (request, reply) => {
     const auth = requireAuth(request, reply);
@@ -2735,8 +2915,7 @@ function buildPrismaServer(prisma) {
   });
   app.post("/v1/webhooks/midtrans", async (request, reply) => {
     const payload = request.body;
-    const serverKey = getMidtransServerKey();
-    if (!verifyMidtransSignature(payload, serverKey)) {
+    if (!verifyMidtransSignatureAny(payload, getMidtransWebhookSecrets())) {
       return reply.status(403).send({
         success: false,
         error: { code: "INVALID_SIGNATURE", message: "Signature SHA-512 Midtrans tidak valid." }

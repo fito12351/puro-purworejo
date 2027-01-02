@@ -430,8 +430,26 @@ export function buildServer(customStore?: PuroStore) {
         ...order,
         midtransSnapToken:
           data.paymentMethod === 'COD' ? null : `snap-dev-${order.code}`,
+        midtransRedirectUrl: null,
       },
     });
+  });
+
+  app.post('/v1/orders/:id/sync-payment', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const order = store.orders.find((o) => o.id === id || o.code === id);
+    if (!order) {
+      return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    }
+    return {
+      success: true,
+      data: {
+        orderId: order.id,
+        paymentStatus: order.paymentStatus,
+        orderStatus: order.status,
+        syncedFromMidtrans: false,
+      },
+    };
   });
 
   app.post('/v1/orders/:id/cancel', async (request, reply) => {

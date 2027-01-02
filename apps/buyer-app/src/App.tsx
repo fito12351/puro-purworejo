@@ -405,6 +405,7 @@ function BuyerAppShell() {
     totalRp: number;
     merchantName: string;
     itemsSummary: string;
+    midtransRedirectUrl?: string | null;
   } | null>(null);
 
   const [activeOrder, setActiveOrder] = useState<{
@@ -566,6 +567,7 @@ function BuyerAppShell() {
           totalRp: created.breakdown.grandTotalRp,
           merchantName: created.merchantName,
           itemsSummary: created.itemsSummary || itemsSummary,
+          midtransRedirectUrl: created.midtransRedirectUrl ?? null,
         });
         setRoute('QRIS');
       } else {
@@ -752,12 +754,25 @@ function BuyerAppShell() {
         />
       )}
 
-      {/* 9. PEMBAYARAN MIDTRANS QRIS (SANDBOX PAY) */}
+      {/* 9. PEMBAYARAN MIDTRANS SNAP (QRIS / E-WALLET / VA) */}
       {route === 'QRIS' && pendingQris && (
         <QrisPaymentScreen
+          orderCode={pendingQris.orderCode}
           amountRp={pendingQris.totalRp}
           merchantName={pendingQris.merchantName}
+          midtransRedirectUrl={pendingQris.midtransRedirectUrl}
           onBack={() => setRoute('CHECKOUT')}
+          onSyncPaymentStatus={async () => {
+            const target = pendingQris;
+            const res = await api.syncOrderPaymentStatus(target.orderId);
+            if (res.paymentStatus === 'PAID') {
+              setPendingQris(null);
+              setActiveOrder((prev) => (prev ? { ...prev, status: res.orderStatus } : prev));
+              void refreshOrders();
+              setRoute('TRACKING');
+            }
+            return res.paymentStatus;
+          }}
           onPaymentConfirmed={() => {
             const target = pendingQris;
             void api
@@ -884,6 +899,7 @@ function BuyerAppShell() {
                   totalRp: created.breakdown.grandTotalRp,
                   merchantName: `PuroKirim · ${summary.pkgType}`,
                   itemsSummary: `${summary.pickup} → ${summary.dropoff}`,
+                  midtransRedirectUrl: created.midtransRedirectUrl ?? null,
                 });
                 void refreshOrders();
                 setRoute('QRIS');
