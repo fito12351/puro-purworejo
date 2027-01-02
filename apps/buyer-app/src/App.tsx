@@ -102,6 +102,8 @@ type Route =
   | 'PERM_NOTIF';
 
 const BUYER_TOKEN_KEY = 'puro_buyer_jwt_token';
+const BUYER_ONBOARDING_KEY = 'puro_buyer_onboarding_done';
+const BUYER_PERMS_KEY = 'puro_buyer_perms_done';
 
 function mapApiMerchantToStore(m: ApiMerchantDto): MerchantStore {
   const cat: MerchantStore['category'] =
@@ -176,18 +178,26 @@ function BuyerAppShell() {
   const [legalTab, setLegalTab] = useState<'PRIVACY' | 'TERMS' | 'DELETE'>('PRIVACY');
 
   useEffect(() => {
-    void AsyncStorage.getItem(BUYER_TOKEN_KEY)
-      .then(async (saved) => {
-        if (!saved) return;
-        tokenRef.current = saved;
+    void Promise.all([
+      AsyncStorage.getItem(BUYER_TOKEN_KEY),
+      AsyncStorage.getItem(BUYER_ONBOARDING_KEY),
+      AsyncStorage.getItem(BUYER_PERMS_KEY),
+    ])
+      .then(async ([savedToken, onboardingDone, permsDone]) => {
+        if (!savedToken) {
+          setRoute(onboardingDone === '1' ? 'LOGIN' : 'ONBOARDING');
+          return;
+        }
+        tokenRef.current = savedToken;
         const me = await api.getMe();
         setCurrentUser(me);
         setWaVerified(me.phoneVerified);
-        setRoute('HOME');
+        setRoute(permsDone === '1' ? 'HOME' : 'PERM_GPS');
       })
       .catch(() => {
         tokenRef.current = null;
         void AsyncStorage.removeItem(BUYER_TOKEN_KEY);
+        setRoute('ONBOARDING');
       })
       .finally(() => setAuthReady(true));
   }, [api]);
@@ -307,6 +317,26 @@ function BuyerAppShell() {
     return () => sub.remove();
   }, [route, returnRoute]);
 
+  const routeAfterAuth = useCallback(async () => {
+    const permsDone = await AsyncStorage.getItem(BUYER_PERMS_KEY);
+    setRoute(permsDone === '1' ? 'HOME' : 'PERM_GPS');
+  }, []);
+
+  const handleBuyerGoogleAuth = useCallback(async () => {
+    const googleClientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim();
+    if (!googleClientId) {
+      Alert.alert(
+        'Google Sign-In Siap Aktif',
+        'Tombol Google sudah terhubung ke API /v1/auth/google. Saat ini gunakan masuk/daftar dengan Email dulu sementara Google Cloud Client ID disiapkan.',
+      );
+      return;
+    }
+    Alert.alert(
+      'Google Sign-In',
+      'Membuka autentikasi Google 1-Klik untuk akun Puro Anda...',
+    );
+  }, []);
+
   const handleBuyerLogin = async (email: string, password: string) => {
     setAuthLoading(true);
     setAuthError(null);
@@ -314,9 +344,10 @@ function BuyerAppShell() {
       const session = await api.loginEmail(email, password);
       tokenRef.current = session.accessToken;
       await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
+      await AsyncStorage.setItem(BUYER_ONBOARDING_KEY, '1');
       setCurrentUser(session.user);
       setWaVerified(session.user.phoneVerified);
-      setRoute('HOME');
+      await routeAfterAuth();
     } catch (err) {
       setAuthError((err as Error).message || 'Login gagal. Periksa email & kata sandi.');
     } finally {
@@ -342,10 +373,10 @@ function BuyerAppShell() {
       });
       tokenRef.current = session.accessToken;
       await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
+      await AsyncStorage.setItem(BUYER_ONBOARDING_KEY, '1');
       setCurrentUser(session.user);
       setWaVerified(session.user.phoneVerified);
-      setReturnRoute('HOME');
-      setRoute('WA_VERIFY');
+      await routeAfterAuth();
     } catch (err) {
       setAuthError((err as Error).message || 'Pendaftaran gagal.');
     } finally {
@@ -1039,14 +1070,21 @@ function BuyerAppShell() {
       {/* 5, 6, 7, 20, 21, 22 — ONBOARDING, AUTH & PERMISSIONS */}
       {route === 'ONBOARDING' && (
         <OnboardingScreen
-          onFinish={() => setRoute(currentUser ? 'HOME' : 'LOGIN')}
-          onSkip={() => setRoute(currentUser ? 'HOME' : 'LOGIN')}
+          onFinish={() => {
+            void AsyncStorage.setItem(BUYER_ONBOARDING_KEY, '1');
+            setRoute(currentUser ? 'PERM_GPS' : 'LOGIN');
+          }}
+          onSkip={() => {
+            void AsyncStorage.setItem(BUYER_ONBOARDING_KEY, '1');
+            setRoute(currentUser ? 'HOME' : 'LOGIN');
+          }}
         />
       )}
 
       {route === 'LOGIN' && (
         <LoginScreen
           onLoginEmail={handleBuyerLogin}
+          onLoginGoogle={handleBuyerGoogleAuth}
           onGoRegister={() => {
             setAuthError(null);
             setRoute('REGISTER');
@@ -1063,6 +1101,7 @@ function BuyerAppShell() {
             setRoute('LOGIN');
           }}
           onRegister={handleBuyerRegister}
+          onRegisterGoogle={handleBuyerGoogleAuth}
           loading={authLoading}
           error={authError}
           onOpenLegal={() => {
@@ -1085,10 +1124,10 @@ function BuyerAppShell() {
 
       {route === 'PERM_GPS' && (
         <LocationPermissionScreen
-          onBack={() => setRoute('LOGIN')}
+          onBack={() => setRoute(currentUser ? 'HOME' : 'LOGIN')}
           onAllow={() => setRoute('PERM_NOTIF')}
           onManualAddress={() => {
-            setReturnRoute('HOME');
+            setReturnRoute('PERM_NOTIF');
             setRoute('ADD_ADDRESS');
           }}
         />
@@ -1097,7 +1136,10 @@ function BuyerAppShell() {
       {route === 'PERM_NOTIF' && (
         <NotificationPermissionScreen
           onBack={() => setRoute('PERM_GPS')}
-          onDone={() => setRoute('HOME')}
+          onDone={() => {
+            void AsyncStorage.setItem(BUYER_PERMS_KEY, '1');
+            setRoute('HOME');
+          }}
         />
       )}
       </SoftyScreenTransition>

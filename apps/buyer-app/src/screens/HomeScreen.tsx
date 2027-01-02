@@ -35,8 +35,6 @@ interface Props {
   onOpenVoucher?: () => void;
 }
 
-const SLIDE_WIDTH = 360;
-
 const CATEGORY_CHIPS = ['Semua', 'Kuliner', 'Minuman', 'Oleh-Oleh', 'Sembako'] as const;
 
 export function HomeScreen({
@@ -152,7 +150,7 @@ export function HomeScreen({
             ref={carouselRef}
             horizontal
             pagingEnabled={false}
-            snapToInterval={SLIDE_WIDTH + 12}
+            snapToInterval={slideWidth + 12}
             decelerationRate="fast"
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.carouselContent}
@@ -164,7 +162,7 @@ export function HomeScreen({
                 colors={[slide.gradient[0], slide.gradient[1]]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0.4 }}
-                style={[styles.promoSlide, { width: SLIDE_WIDTH }]}
+                style={[styles.promoSlide, { width: slideWidth }]}
               >
                 <View style={styles.promoLeft}>
                   <Text style={styles.promoTitle}>{slide.title}</Text>
@@ -187,7 +185,7 @@ export function HomeScreen({
                 key={slide.id}
                 onPress={() => {
                   setActiveSlide(i);
-                  carouselRef.current?.scrollTo({ x: i * (SLIDE_WIDTH + 12), animated: true });
+                  carouselRef.current?.scrollTo({ x: i * (slideWidth + 12), animated: true });
                 }}
                 style={[
                   styles.dot,
