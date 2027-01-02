@@ -10,12 +10,9 @@ async function getReadyApp(): Promise<FastifyInstance> {
   if (!appPromise) {
     appPromise = (async () => {
       const prisma = getPrismaClient();
-      await prisma.$connect();
 
-      const configExists = await prisma.systemConfig
-        .findUnique({ where: { id: 'singleton' }, select: { id: true } })
-        .catch(() => null);
-      if (!configExists || process.env.AUTO_SEED === 'true') {
+      if (process.env.AUTO_SEED === 'true') {
+        await prisma.$connect();
         await seedPuroDatabase(prisma);
       }
 
