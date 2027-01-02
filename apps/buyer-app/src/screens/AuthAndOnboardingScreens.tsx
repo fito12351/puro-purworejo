@@ -396,14 +396,15 @@ export function RegisterScreen({
           <SoftyPressable
             style={[styles.primaryPillBtn, (!agree || loading) && { opacity: 0.5 }]}
             disabled={!agree || loading}
-            onPress={() =>
+            onPress={() => {
+              const digits = waNumber.replace(/[^0-9]/g, '').replace(/^(62|0)+/, '');
               void onRegister({
                 fullName: fullName.trim(),
                 email: email.trim(),
-                phone: waNumber.trim() ? `62${waNumber.replace(/^0+/, '').replace(/[^0-9]/g, '')}` : '',
+                phone: digits.length >= 8 ? `62${digits}` : '',
                 password,
-              })
-            }
+              });
+            }}
         >
           <Text style={styles.primaryPillText}>
             {loading ? 'Mendaftarkan Akun...' : 'Daftar Sekarang'}

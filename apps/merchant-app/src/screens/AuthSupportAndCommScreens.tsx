@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,11 +12,18 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
 import {
-  INITIAL_BUYER_CHAT,
+  checkPurworejoGeofenceLocal,
+  PURWOREJO_CENTER,
+  reverseGeocodePurworejo,
+  type GeofenceCheckDto,
+  type LatLng,
+} from '@puro/shared';
+import { MerchantPinMap } from '../components/MerchantPinMap';
+import {
   type MerchantChatMessage,
   type MerchantNotification,
 } from '../data/merchantData';
@@ -142,20 +152,62 @@ export function LoginMitraScreen({
 export function RegisterUmkmScreen({
   onBack,
   onSubmitted,
+  onCheckGeofence,
 }: {
   onBack: () => void;
   onSubmitted: () => void;
+  onCheckGeofence?: (lat: number, lng: number) => Promise<GeofenceCheckDto>;
 }) {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [storeName, setStoreName] = useState('Warung Bu Siti');
+  const [storeName, setStoreName] = useState('');
   const [serviceCat, setServiceCat] = useState<'FOOD' | 'MART'>('FOOD');
-  const [address, setAddress] = useState(
-    'Jl. Brigjen Katamso No. 21, Kec. Purworejo, Kab. Purworejo',
+  const [storePin, setStorePin] = useState<LatLng>(PURWOREJO_CENTER);
+  const [geoCheck, setGeoCheck] = useState<GeofenceCheckDto>(() =>
+    checkPurworejoGeofenceLocal(PURWOREJO_CENTER),
   );
-  const [bankName, setBankName] = useState('BRI');
-  const [bankAcc, setBankAcc] = useState('3049-01-0218-53-4');
-  const [bankOwner, setBankOwner] = useState('Siti Aminah');
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [address, setAddress] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAcc, setBankAcc] = useState('');
+  const [bankOwner, setBankOwner] = useState('');
+
+  const inspectStorePin = useCallback(
+    async (lat: number, lng: number) => {
+      setStorePin({ lat, lng });
+      setGpsLoading(true);
+      try {
+        const [geo, rev] = await Promise.all([
+          onCheckGeofence
+            ? onCheckGeofence(lat, lng).catch(() => checkPurworejoGeofenceLocal({ lat, lng }))
+            : Promise.resolve(checkPurworejoGeofenceLocal({ lat, lng })),
+          reverseGeocodePurworejo(lat, lng),
+        ]);
+        setGeoCheck(geo);
+        setAddress(rev.address);
+      } finally {
+        setGpsLoading(false);
+      }
+    },
+    [onCheckGeofence],
+  );
+
+  const handleLocateStore = async () => {
+    setGpsLoading(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Alert.alert('Izin Lokasi Dibutuhkan', 'Izinkan akses lokasi agar titik warung otomatis terkunci.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      await inspectStorePin(pos.coords.latitude, pos.coords.longitude);
+    } catch {
+      Alert.alert('GPS Belum Siap', 'Pastikan GPS HP aktif lalu coba lagi.');
+    } finally {
+      setGpsLoading(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -212,7 +264,13 @@ export function RegisterUmkmScreen({
           <View style={styles.card}>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Nama Warung / Toko</Text>
-              <TextInput value={storeName} onChangeText={setStoreName} style={styles.fieldInput} />
+              <TextInput
+                value={storeName}
+                onChangeText={setStoreName}
+                placeholder="Contoh: Warung Soto Alun-Alun"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
 
             <View style={styles.fieldGroup}>
@@ -237,28 +295,85 @@ export function RegisterUmkmScreen({
 
             <View style={styles.rowBetween}>
               <Text style={styles.fieldLabel}>Titik Lokasi Warung</Text>
-              <View style={styles.zoneOkPill}>
-                <Ionicons name="checkmark-circle" size={12} color={t.colors.emeraldDark} />
-                <Text style={styles.zoneOkText}>Masuk Jangkauan Wave 1</Text>
+              <View
+                style={[
+                  styles.zoneOkPill,
+                  !geoCheck.allowedDelivery && { backgroundColor: '#FEF6D8' },
+                ]}
+              >
+                <Ionicons
+                  name={geoCheck.allowedDelivery ? 'checkmark-circle' : 'alert-circle'}
+                  size={12}
+                  color={geoCheck.allowedDelivery ? t.colors.emeraldDark : '#B45309'}
+                />
+                <Text
+                  style={[
+                    styles.zoneOkText,
+                    !geoCheck.allowedDelivery && { color: '#92400E' },
+                  ]}
+                >
+                  {geoCheck.allowedDelivery
+                    ? `${geoCheck.zoneName} · Wave 1`
+                    : 'Di Luar Zona Wave 1'}
+                </Text>
               </View>
             </View>
 
-            <View style={styles.mapFrame}>
-              <Svg width="100%" height={124} viewBox="0 0 360 124">
-                <Rect x="0" y="0" width="360" height="124" fill="#EAF4EE" />
-                <Line x1="0" y1="62" x2="360" y2="62" stroke="#FFFFFF" strokeWidth="9" />
-                <Line x1="180" y1="0" x2="180" y2="124" stroke="#FFFFFF" strokeWidth="9" />
-                <Circle cx="180" cy="62" r="16" fill={t.colors.purple} opacity="0.2" />
-                <Circle cx="180" cy="62" r="8" fill={t.colors.purple} stroke="#FFFFFF" strokeWidth="2.5" />
-                <SvgText x="180" y="106" fill="#101828" fontSize="9.5" fontWeight="700" textAnchor="middle">
-                  Kec. Purworejo · Zona Aktif
-                </SvgText>
-              </Svg>
+            <View style={[styles.mapFrame, { position: 'relative' }]}>
+              <MerchantPinMap
+                height={186}
+                center={storePin}
+                zoom={15}
+                showWave1Zones
+                interactivePin
+                showZoomControl={false}
+                markers={[
+                  {
+                    id: 'store-pin',
+                    lat: storePin.lat,
+                    lng: storePin.lng,
+                    label: storeName.slice(0, 18) || 'Lokasi Warung',
+                    role: 'merchant',
+                    draggable: true,
+                    pulse: true,
+                  },
+                ]}
+                onPinMove={(lat, lng) => void inspectStorePin(lat, lng)}
+              />
+              <Pressable
+                onPress={() => void handleLocateStore()}
+                disabled={gpsLoading}
+                style={{
+                  position: 'absolute',
+                  bottom: 10,
+                  right: 10,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  backgroundColor: '#FFFFFF',
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  borderWidth: 2,
+                  borderColor: '#172620',
+                }}
+              >
+                {gpsLoading ? (
+                  <ActivityIndicator size="small" color={t.colors.purple} />
+                ) : (
+                  <Ionicons name="locate" size={14} color={t.colors.purple} />
+                )}
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#172620' }}>
+                  {gpsLoading ? 'Mencari...' : 'GPS Warung'}
+                </Text>
+              </Pressable>
             </View>
 
             <TextInput
               value={address}
               onChangeText={setAddress}
+              placeholder="Alamat lengkap warung di Kab. Purworejo"
+              placeholderTextColor={t.colors.textMuted}
               multiline
               style={[styles.fieldInput, { minHeight: 54 }]}
             />
@@ -303,20 +418,34 @@ export function RegisterUmkmScreen({
             <Text style={styles.cardTitle}>Rekening Pencairan Dana</Text>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Nama Bank</Text>
-              <TextInput value={bankName} onChangeText={setBankName} style={styles.fieldInput} />
+              <TextInput
+                value={bankName}
+                onChangeText={setBankName}
+                placeholder="Contoh: BRI / BNI / BPD Jateng"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Nomor Rekening</Text>
               <TextInput
                 value={bankAcc}
                 onChangeText={setBankAcc}
+                placeholder="Nomor rekening pencairan"
+                placeholderTextColor={t.colors.textMuted}
                 keyboardType="number-pad"
                 style={styles.fieldInput}
               />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Nama Pemilik Rekening</Text>
-              <TextInput value={bankOwner} onChangeText={setBankOwner} style={styles.fieldInput} />
+              <TextInput
+                value={bankOwner}
+                onChangeText={setBankOwner}
+                placeholder="Sesuai buku tabungan & KTP"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
           </View>
         )}
@@ -343,8 +472,10 @@ export function RegisterUmkmScreen({
  * SCREEN 6: STATUS VERIFIKASI MITRA (Stitch StatusVerifikasi.html)
  * ============================================================================ */
 export function VerificationStatusScreen({
+  storeName = 'toko Anda',
   onEnterDashboard,
 }: {
+  storeName?: string;
   onEnterDashboard: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -366,8 +497,8 @@ export function VerificationStatusScreen({
         </View>
         <Text style={styles.verifyTitle}>Sedang Diverifikasi Admin Puro</Text>
         <Text style={styles.verifySub}>
-          Tim lokal Purworejo sedang memeriksa kelengkapan data Warung Bu Siti agar toko siap
-          tampil di aplikasi Puro.
+          Tim lokal Purworejo sedang memeriksa kelengkapan data {storeName} agar toko siap tampil
+          di aplikasi Puro.
         </Text>
 
         <View style={styles.checkList}>
@@ -454,13 +585,14 @@ export function SupportMitraScreen({
 
         <Pressable style={styles.ticketCard} onPress={onOpenLiveChat}>
           <View style={styles.rowBetween}>
-            <Text style={styles.uploadTitle}>Tiket Aktif · #TIK-204</Text>
+            <Text style={styles.uploadTitle}>CS Mitra Puro Purworejo</Text>
             <View style={styles.pendingTag}>
-              <Text style={styles.pendingTagText}>Dalam Penanganan</Text>
+              <Text style={styles.pendingTagText}>Siap Membantu</Text>
             </View>
           </View>
           <Text style={styles.mutedSmall}>
-            Penyesuaian jam operasional hari libur · Admin Puro sedang meninjau permintaan Anda.
+            Butuh bantuan terkait pesanan, pencairan saldo, atau data toko? Mulai Live Chat untuk
+            terhubung dengan admin Purworejo.
           </Text>
         </Pressable>
 
@@ -570,25 +702,44 @@ const QUICK_REPLIES = ['Sudah siap diambil', 'Mohon tunggu 5 menit', 'Terima kas
 
 export function ChatMitraScreen({
   mode,
+  orderCode,
+  customerName,
+  orderSummary,
+  orderAmountRp,
   onBack,
+  onFetchMessages,
+  onSendMessage,
 }: {
   mode: 'BUYER' | 'CS';
+  orderCode?: string;
+  customerName?: string;
+  orderSummary?: string;
+  orderAmountRp?: number;
   onBack: () => void;
+  onFetchMessages?: () => Promise<MerchantChatMessage[]>;
+  onSendMessage?: (text: string) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<MerchantChatMessage[]>(
-    mode === 'BUYER'
-      ? INITIAL_BUYER_CHAT
-      : [
-          {
-            id: 'cs1',
-            sender: 'OTHER',
-            text: 'Halo Bu Siti, saya Nisa dari CS PuroMitra Purworejo. Ada kendala pesanan atau pencairan yang bisa kami bantu?',
-            time: '10:05',
-          },
-        ],
-  );
+  const [messages, setMessages] = useState<MerchantChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (!onFetchMessages) return;
+    let alive = true;
+    const sync = () => {
+      void onFetchMessages()
+        .then((live) => {
+          if (alive && live.length > 0) setMessages(live);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const id = setInterval(sync, 5_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [onFetchMessages]);
 
   const sendMsg = (txt: string) => {
     const clean = txt.trim();
@@ -598,20 +749,28 @@ export function ChatMitraScreen({
       { id: `m-${Date.now()}`, sender: 'MERCHANT', text: clean, time: 'Baru saja', read: true },
     ]);
     setDraft('');
+    if (onSendMessage) {
+      void onSendMessage(clean)
+        .then(() => onFetchMessages?.().then((live) => live.length > 0 && setMessages(live)))
+        .catch(() => {});
+    }
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
         <Pressable style={styles.iconBtn} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={t.colors.ink} />
         </Pressable>
         <View style={{ flex: 1, marginHorizontal: 10 }}>
           <Text style={styles.uploadTitle}>
-            {mode === 'BUYER' ? 'Fito Pratama' : 'CS PuroMitra · Nisa'}
+            {mode === 'BUYER' ? (customerName || 'Pembeli Puro') : 'CS PuroMitra · Nisa'}
           </Text>
           <Text style={styles.mutedTiny}>
-            {mode === 'BUYER' ? '#PURO-0048 · Ambil Sendiri' : 'Online · Tiket #TIK-204'}
+            {mode === 'BUYER' ? `${orderCode || 'Order Aktif'}` : 'Online · Live Support'}
           </Text>
         </View>
         <Pressable
@@ -625,12 +784,23 @@ export function ChatMitraScreen({
       {mode === 'BUYER' && (
         <View style={styles.orderMiniStrip}>
           <Ionicons name="bag-handle-outline" size={15} color={t.colors.purple} />
-          <Text style={styles.orderMiniText}>1× Paket Hemat Nasgor + Dawet</Text>
-          <Text style={styles.orderMiniPrice}>{formatRp(26000)}</Text>
+          <Text style={styles.orderMiniText} numberOfLines={1}>
+            {orderSummary || 'Pesanan UMKM Puro'}
+          </Text>
+          <Text style={styles.orderMiniPrice}>{formatRp(orderAmountRp ?? 0)}</Text>
         </View>
       )}
 
       <ScrollView contentContainerStyle={styles.chatBody} showsVerticalScrollIndicator={false}>
+        {messages.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 20 }]}>
+            <Text style={[styles.mutedSmall, { textAlign: 'center' }]}>
+              {mode === 'BUYER'
+                ? 'Belum ada pesan pada pesanan ini. Kirim pesan singkat ke pembeli di bawah.'
+                : 'Belum ada pesan. Tulis kendala atau pertanyaan Anda untuk membuat tiket CS Mitra.'}
+            </Text>
+          </View>
+        )}
         {messages.map((m) => {
           const isMe = m.sender === 'MERCHANT';
           return (
@@ -672,7 +842,7 @@ export function ChatMitraScreen({
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

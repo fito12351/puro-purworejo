@@ -1,8 +1,11 @@
 import type {
   FulfillmentType,
+  GeofenceCheckDto,
+  LatLng,
   OrderPricingBreakdown,
   OrderStatus,
   PaymentMethod,
+  RouteGeometryDto,
   ServiceType,
   SystemConfig,
   TicketCategory,
@@ -102,6 +105,10 @@ export interface ApiOrderDto {
   itemsSummary: string;
   pickupAddress: string;
   dropoffAddress: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  dropoffLat?: number | null;
+  dropoffLng?: number | null;
   distanceMeters: number;
   breakdown: OrderPricingBreakdown;
   pickupPin?: string | null;
@@ -257,9 +264,10 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), init.timeoutOverrideMs ?? timeoutMs);
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
+    const headers: Record<string, string> = {};
+    if (init.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
     const token = options.getToken?.();
     if (token) headers.Authorization = `Bearer ${token}`;
     if (init.idempotencyKey) headers['Idempotency-Key'] = init.idempotencyKey;
@@ -272,9 +280,17 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         signal: controller.signal,
       });
 
-      const json = (await res.json()) as ApiEnvelope<T>;
-      if (!res.ok || !json.success || json.data === undefined) {
-        throw new Error(json.error?.message ?? json.error?.code ?? `HTTP ${res.status}`);
+      const rawText = await res.text();
+      let json: ApiEnvelope<T> | null = null;
+      try {
+        json = rawText ? (JSON.parse(rawText) as ApiEnvelope<T>) : null;
+      } catch {
+        json = null;
+      }
+      if (!res.ok || !json || !json.success || json.data === undefined) {
+        throw new Error(
+          json?.error?.message ?? json?.error?.code ?? `HTTP ${res.status}`,
+        );
       }
       return json.data;
     } finally {
@@ -294,6 +310,17 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         midtransProduction: boolean;
         timestamp: string;
       }>('/health', { timeoutOverrideMs: 35000 }),
+
+    // Maps & Geofencing (PostGIS + OSRM)
+    checkGeofence: (lat: number, lng: number) =>
+      request<GeofenceCheckDto>(
+        `/v1/geofence/check?lat=${encodeURIComponent(lat.toFixed(6))}&lng=${encodeURIComponent(lng.toFixed(6))}`,
+      ),
+    getRoutePolyline: (pickup: LatLng, dropoff: LatLng) =>
+      request<RouteGeometryDto>('/v1/maps/route', {
+        method: 'POST',
+        body: { pickup, dropoff },
+      }),
 
     // Auth
     loginEmail: (email: string, password: string) =>
@@ -340,6 +367,15 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
         method: 'DELETE',
         body: {},
       }),
+    submitPublicDeleteRequest: (body: {
+      identifier: string;
+      role: UserRole;
+      reason?: string;
+    }) =>
+      request<{ ticketCode: string; status: string; message: string }>(
+        '/v1/users/delete-request',
+        { method: 'POST', body },
+      ),
 
     // Buyer Catalog & Orders
     getHome: () =>
@@ -494,6 +530,21 @@ export function createPuroApiClient(options: PuroApiClientOptions) {
       request<ApiDriverDto>('/v1/driver/availability', {
         method: 'PATCH',
         body: { driverId, isOnline },
+      }),
+    updateDriverLocation: (body: {
+      lat: number;
+      lng: number;
+      orderId?: string;
+      driverId?: string;
+    }) =>
+      request<{
+        driverId: string;
+        lat: number;
+        lng: number;
+        updatedAt: string;
+      }>('/v1/driver/location', {
+        method: 'PATCH',
+        body,
       }),
     getDriverOrders: (driverId?: string) =>
       request<{ activeOrders: ApiOrderDto[]; availableOrders: ApiOrderDto[]; completedOrders: ApiOrderDto[] }>(

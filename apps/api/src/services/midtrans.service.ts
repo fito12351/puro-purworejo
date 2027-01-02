@@ -16,7 +16,12 @@ export function isMidtransProduction(): boolean {
 }
 
 export function getMidtransServerKey(): string {
-  return process.env.MIDTRANS_SERVER_KEY?.trim() || 'SB-Mid-server-dev';
+  const key = process.env.MIDTRANS_SERVER_KEY?.trim();
+  if (key) return key;
+  if (isMidtransProduction()) {
+    throw new Error('MIDTRANS_SERVER_KEY wajib diset saat MIDTRANS_IS_PRODUCTION=true!');
+  }
+  return 'SB-Mid-server-dev';
 }
 
 export function signMidtransWebhookPayload(params: {

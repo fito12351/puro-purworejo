@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,11 +13,19 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Rect, Text as SvgText } from 'react-native-svg';
 import {
-  INITIAL_CS_MESSAGES,
+  checkPurworejoGeofenceLocal,
+  estimateRoadDistanceMeters,
+  PURWOREJO_CENTER,
+  reverseGeocodePurworejo,
+  type GeofenceCheckDto,
+  type LatLng,
+} from '@puro/shared';
+import { LeafletMapView } from '../components/LeafletMapView';
+import {
   PROMO_VOUCHERS,
   type BuyerNotification,
   type ChatMessage,
@@ -27,6 +38,8 @@ import { theme } from '../theme';
  * SCREEN 12: PROFIL & ALAMAT (Stitch Profil.html)
  * ============================================================================ */
 export function ProfileScreen({
+  userName,
+  userPhone,
   addresses,
   selectedAddressId,
   waVerified,
@@ -40,6 +53,8 @@ export function ProfileScreen({
   onOpenOnboardingDemo,
   onLogout,
 }: {
+  userName?: string;
+  userPhone?: string | null;
   addresses: SavedAddress[];
   selectedAddressId: string;
   waVerified: boolean;
@@ -54,6 +69,13 @@ export function ProfileScreen({
   onLogout: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const displayName = userName?.trim() || 'Pengguna Puro';
+  const displayPhone = userPhone?.trim() || 'Belum verifikasi WA';
+  const initials = displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() ?? '')
+    .join('') || 'PP';
 
   const iconForAddr = (ic: SavedAddress['icon']): keyof typeof Ionicons.glyphMap => {
     if (ic === 'home') return 'home-outline';
@@ -77,11 +99,11 @@ export function ProfileScreen({
       >
         <View style={styles.profileRow}>
           <View style={styles.profileAvatar}>
-            <Text style={styles.profileInitials}>FP</Text>
+            <Text style={styles.profileInitials}>{initials}</Text>
           </View>
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.profileName}>Fito Pratama</Text>
-            <Text style={styles.profilePhone}>0812-3456-7890</Text>
+            <Text style={styles.profileName}>{displayName}</Text>
+            <Text style={styles.profilePhone}>{displayPhone}</Text>
             <Pressable
               style={[
                 styles.waStatusPill,
@@ -357,31 +379,94 @@ const ADDR_LABELS = ['Rumah', 'Kantor', 'Kost', 'Lainnya'] as const;
 export function AddAddressScreen({
   onBack,
   onSaveAddress,
+  onCheckGeofence,
 }: {
   onBack: () => void;
   onSaveAddress: (addr: SavedAddress) => void;
+  onCheckGeofence?: (lat: number, lng: number) => Promise<GeofenceCheckDto>;
 }) {
   const insets = useSafeAreaInsets();
   const [label, setLabel] = useState<string>('Rumah');
-  const [fullAddress, setFullAddress] = useState(
-    'Jl. Ahmad Yani No. 14, Sindurjan, Kec. Purworejo, Kab. Purworejo',
-  );
-  const [notes, setNotes] = useState('Rumah pagar hijau depan warung');
-  const [recipient, setRecipient] = useState('Fito Pratama');
-  const [phone, setPhone] = useState('0812-3456-7890');
+  const [pin, setPin] = useState<LatLng>({ lat: -7.7139, lng: 110.0085 });
+  const [fullAddress, setFullAddress] = useState('');
+  const [district, setDistrict] = useState('Kec. Purworejo');
+  const [notes, setNotes] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [phone, setPhone] = useState('');
   const [isDefault, setIsDefault] = useState(true);
+  const [locLoading, setLocLoading] = useState(false);
+  const [geofence, setGeofence] = useState<GeofenceCheckDto>(() =>
+    checkPurworejoGeofenceLocal({ lat: -7.7146, lng: 110.0079 }),
+  );
+
+  const inspectPin = useCallback(
+    async (lat: number, lng: number) => {
+      setPin({ lat, lng });
+      setLocLoading(true);
+      try {
+        const [geo, rev] = await Promise.all([
+          onCheckGeofence
+            ? onCheckGeofence(lat, lng).catch(() => checkPurworejoGeofenceLocal({ lat, lng }))
+            : Promise.resolve(checkPurworejoGeofenceLocal({ lat, lng })),
+          reverseGeocodePurworejo(lat, lng),
+        ]);
+        setGeofence(geo);
+        setFullAddress(rev.address);
+        setDistrict(geo.zoneName || rev.district);
+      } finally {
+        setLocLoading(false);
+      }
+    },
+    [onCheckGeofence],
+  );
+
+  useEffect(() => {
+    if (!onCheckGeofence) return;
+    void onCheckGeofence(pin.lat, pin.lng)
+      .then((res) => setGeofence(res))
+      .catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleUseCurrentGps = async () => {
+    setLocLoading(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Alert.alert(
+          'Izin Lokasi Dibutuhkan',
+          'Aktifkan izin lokasi di pengaturan HP agar Puro bisa mengunci titik GPS rumah kamu.',
+        );
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      await inspectPin(pos.coords.latitude, pos.coords.longitude);
+    } catch {
+      Alert.alert('GPS Belum Siap', 'Pastikan layanan lokasi HP aktif lalu coba lagi.');
+    } finally {
+      setLocLoading(false);
+    }
+  };
 
   const handleSave = () => {
+    if (!fullAddress.trim()) {
+      Alert.alert('Alamat Belum Diisi', 'Isi alamat lengkap atau ketuk Lokasi Saat Ini pada peta.');
+      return;
+    }
+    const distMeters = estimateRoadDistanceMeters(PURWOREJO_CENTER, pin);
     const newAddr: SavedAddress = {
       id: `addr-${Date.now()}`,
       label,
       icon: label === 'Rumah' ? 'home' : label === 'Kantor' ? 'work' : 'pin',
-      recipient: recipient.trim() || 'Fito Pratama',
-      phone: phone.trim() || '0812-3456-7890',
-      address: fullAddress.trim() || 'Jl. Ahmad Yani, Purworejo Kota',
-      district: 'Purworejo Kota',
+      recipient: recipient.trim() || 'Penerima',
+      phone: phone.trim(),
+      address: fullAddress.trim(),
+      district: district || 'Kec. Purworejo',
       detail: notes.trim(),
-      distanceKm: 1.8,
+      distanceKm: Number(Math.max(0.6, distMeters / 1000).toFixed(1)),
+      lat: pin.lat,
+      lng: pin.lng,
       isDefault,
     };
     onSaveAddress(newAddr);
@@ -401,38 +486,73 @@ export function AddAddressScreen({
         contentContainerStyle={[styles.bodyPad, { paddingBottom: 108 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Interactive Purworejo Pin Map Card */}
+        {/* Interactive Purworejo Leaflet OSM Pin Map Card */}
         <View style={styles.mapPinCard}>
-          <Svg width="100%" height={156} viewBox="0 0 360 156">
-            <Rect x="0" y="0" width="360" height="156" fill="#EAF4EE" />
-            <Rect x="130" y="24" width="100" height="44" rx="8" fill="#D4ECD9" />
-            <Line x1="0" y1="84" x2="360" y2="84" stroke="#FFFFFF" strokeWidth="10" />
-            <Line x1="180" y1="0" x2="180" y2="156" stroke="#FFFFFF" strokeWidth="10" />
-            <SvgText x="180" y="50" fill="#0F663C" fontSize="9.5" fontWeight="700" textAnchor="middle">
-              Alun-Alun Purworejo
-            </SvgText>
-            <SvgText x="280" y="79" fill="#667085" fontSize="9" fontWeight="700" textAnchor="middle">
-              Jl. Ahmad Yani
-            </SvgText>
-            <Circle cx="180" cy="84" r="18" fill="#168A52" opacity="0.2" />
-            <Circle cx="180" cy="84" r="9" fill="#168A52" stroke="#FFFFFF" strokeWidth="2.5" />
-          </Svg>
+          <LeafletMapView
+            height={210}
+            center={pin}
+            zoom={15}
+            markers={[
+              {
+                id: 'addr-pin',
+                lat: pin.lat,
+                lng: pin.lng,
+                label: 'Geser / Tap Pin',
+                role: 'pin',
+                draggable: true,
+                pulse: true,
+              },
+            ]}
+            showWave1Zones
+            interactivePin
+            fitToBounds={false}
+            onPinMove={(lat, lng) => void inspectPin(lat, lng)}
+          />
 
-          <View style={styles.mapPinTopLeft}>
-            <Ionicons name="checkmark-circle" size={13} color={theme.colors.primaryDark} />
-            <Text style={styles.mapPinTopText}>Zona Wave 1</Text>
+          <View
+            style={[
+              styles.mapPinTopLeft,
+              !geofence.allowedDelivery && { backgroundColor: '#FEF6D8', borderColor: '#B45309' },
+            ]}
+          >
+            <Ionicons
+              name={geofence.allowedDelivery ? 'checkmark-circle' : 'alert-circle'}
+              size={13}
+              color={geofence.allowedDelivery ? theme.colors.primaryDark : '#B45309'}
+            />
+            <Text
+              style={[
+                styles.mapPinTopText,
+                !geofence.allowedDelivery && { color: '#92400E' },
+              ]}
+            >
+              {geofence.allowedDelivery
+                ? `${geofence.zoneName} · Wave 1 Aktif`
+                : geofence.inPurworejo
+                  ? 'Luar Zona Antar (Self-Pickup)'
+                  : 'Di Luar Kab. Purworejo'}
+            </Text>
           </View>
 
           <Pressable
             style={styles.gpsBtnFloat}
-            onPress={() =>
-              Alert.alert('Lokasi Saat Ini', 'Titik GPS dikunci di Sindurjan, Purworejo Kota.')
-            }
+            onPress={() => void handleUseCurrentGps()}
+            disabled={locLoading}
           >
-            <Ionicons name="locate" size={14} color={theme.colors.primaryDark} />
-            <Text style={styles.gpsBtnText}>Lokasi Saat Ini</Text>
+            {locLoading ? (
+              <ActivityIndicator size="small" color={theme.colors.primaryDark} />
+            ) : (
+              <Ionicons name="locate" size={14} color={theme.colors.primaryDark} />
+            )}
+            <Text style={styles.gpsBtnText}>
+              {locLoading ? 'Mencari GPS...' : 'Lokasi Saat Ini'}
+            </Text>
           </Pressable>
         </View>
+
+        <Text style={{ fontSize: 11.5, color: theme.colors.textMuted, fontWeight: '600', marginTop: -6 }}>
+          Ketuk atau geser pin di peta OSM Purworejo ({pin.lat.toFixed(4)}, {pin.lng.toFixed(4)})
+        </Text>
 
         <View style={styles.card}>
           <Text style={styles.fieldLabel}>Label Alamat</Text>
@@ -458,6 +578,8 @@ export function AddAddressScreen({
             <TextInput
               value={fullAddress}
               onChangeText={setFullAddress}
+              placeholder="Contoh: Jl. Ahmad Yani No. 14, Kec. Purworejo"
+              placeholderTextColor={theme.colors.textMuted}
               multiline
               style={[styles.fieldInput, { minHeight: 62, textAlignVertical: 'top' }]}
             />
@@ -465,12 +587,24 @@ export function AddAddressScreen({
 
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Patokan / Catatan Driver</Text>
-            <TextInput value={notes} onChangeText={setNotes} style={styles.fieldInput} />
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Contoh: Depan masjid / pagar hijau"
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.fieldInput}
+            />
           </View>
 
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Nama Penerima</Text>
-            <TextInput value={recipient} onChangeText={setRecipient} style={styles.fieldInput} />
+            <TextInput
+              value={recipient}
+              onChangeText={setRecipient}
+              placeholder="Nama penerima paket/pesanan"
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.fieldInput}
+            />
           </View>
 
           <View style={styles.fieldGroup}>
@@ -478,6 +612,8 @@ export function AddAddressScreen({
             <TextInput
               value={phone}
               onChangeText={setPhone}
+              placeholder="08xxxxxxxxxx"
+              placeholderTextColor={theme.colors.textMuted}
               keyboardType="phone-pad"
               style={styles.fieldInput}
             />
@@ -640,7 +776,13 @@ export function SupportScreen({
             { label: 'Pesanan Bermasalah', icon: 'receipt-outline' as const, tint: '#E8F6EE', color: theme.colors.primaryDark },
             { label: 'Pembayaran & Refund', icon: 'card-outline' as const, tint: '#FEF7E0', color: theme.colors.accentAmber },
             { label: 'Self-Pickup', icon: 'storefront-outline' as const, tint: '#F3ECFC', color: theme.colors.secondary },
-          ].map((t) => (
+          ]
+            .filter((topic) =>
+              !faqQuery.trim()
+                ? true
+                : topic.label.toLowerCase().includes(faqQuery.trim().toLowerCase()),
+            )
+            .map((t) => (
             <Pressable key={t.label} style={styles.topicCard} onPress={onOpenLiveChatCs}>
               <View style={[styles.topicIcon, { backgroundColor: t.tint }]}>
                 <Ionicons name={t.icon} size={20} color={t.color} />
@@ -650,17 +792,17 @@ export function SupportScreen({
           ))}
         </View>
 
-        <Text style={styles.sectionTitle}>Tiket Aktif Anda</Text>
+        <Text style={styles.sectionTitle}>Layanan Bantuan</Text>
         <Pressable style={styles.ticketCard} onPress={onOpenLiveChatCs}>
           <View style={styles.cardHeaderRow}>
-            <Text style={styles.ticketCode}>CS-20261230-0105</Text>
+            <Text style={styles.ticketCode}>CS Puro Purworejo</Text>
             <View style={styles.ticketBadge}>
-              <Text style={styles.ticketBadgeText}>Sedang Ditangani</Text>
+              <Text style={styles.ticketBadgeText}>Siap Membantu</Text>
             </View>
           </View>
           <Text style={styles.ticketDesc}>
-            Tim CS Purworejo sedang memeriksa kendala pada pesanan PURO-0045. Estimasi balasan
-            &lt; 5 menit.
+            Ada kendala pesanan, pembayaran QRIS, atau Self-Pickup? Mulai chat untuk terhubung
+            langsung dengan tim CS Puro Purworejo.
           </Text>
         </Pressable>
 
@@ -688,10 +830,39 @@ export function SupportScreen({
  * ============================================================================ */
 const CS_QUICK_REPLIES = ['Cek status refund', 'Terima kasih infonya', 'Masalah selesai'] as const;
 
-export function LiveChatCsScreen({ onBack }: { onBack: () => void }) {
+export function LiveChatCsScreen({
+  onBack,
+  onFetchCsMessages,
+  onSendCsMessage,
+}: {
+  onBack: () => void;
+  onFetchCsMessages?: () => Promise<{ ticketCode: string; messages: ChatMessage[] } | null>;
+  onSendCsMessage?: (text: string) => Promise<void>;
+}) {
   const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_CS_MESSAGES);
+  const [ticketCode, setTicketCode] = useState('BARU');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (!onFetchCsMessages) return;
+    let alive = true;
+    const sync = () => {
+      void onFetchCsMessages()
+        .then((res) => {
+          if (!alive || !res) return;
+          setTicketCode(res.ticketCode);
+          if (res.messages.length > 0) setMessages(res.messages);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const id = setInterval(sync, 6_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [onFetchCsMessages]);
 
   const sendMsg = (text: string) => {
     const clean = text.trim();
@@ -701,34 +872,58 @@ export function LiveChatCsScreen({ onBack }: { onBack: () => void }) {
       { id: `u-${Date.now()}`, sender: 'USER', text: clean, time: 'Baru saja', read: true },
     ]);
     setDraft('');
+    if (onSendCsMessage) {
+      void onSendCsMessage(clean)
+        .then(() =>
+          onFetchCsMessages?.().then((res) => {
+            if (res) {
+              setTicketCode(res.ticketCode);
+              if (res.messages.length > 0) setMessages(res.messages);
+            }
+          }),
+        )
+        .catch(() => {});
+    }
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
         <Pressable style={styles.iconBtn} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
         </Pressable>
         <View style={{ flex: 1, marginHorizontal: 10 }}>
-          <Text style={styles.csHeaderName}>CS Puro · Nisa</Text>
-          <Text style={styles.csHeaderSub}>Online · Balas &lt; 2 mnt</Text>
+          <Text style={styles.csHeaderName}>CS Puro Purworejo</Text>
+          <Text style={styles.csHeaderSub}>Online · Layanan Bantuan</Text>
         </View>
         <View style={styles.ticketChip}>
-          <Text style={styles.ticketChipText}>#0105</Text>
+          <Text style={styles.ticketChipText}>{ticketCode}</Text>
         </View>
       </View>
 
       <View style={styles.csTicketBanner}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.csBannerTitle}>Tiket CS-20261230-0105</Text>
-          <Text style={styles.csBannerSub}>Kendala Pesanan #PURO-0045</Text>
+          <Text style={styles.csBannerTitle}>
+            {ticketCode === 'BARU' ? 'Mulai Percakapan Baru' : `Tiket ${ticketCode}`}
+          </Text>
+          <Text style={styles.csBannerSub}>Tim CS Puro Purworejo</Text>
         </View>
         <View style={styles.ticketBadge}>
-          <Text style={styles.ticketBadgeText}>Ditangani</Text>
+          <Text style={styles.ticketBadgeText}>Aktif</Text>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.chatBody} showsVerticalScrollIndicator={false}>
+        {messages.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 20 }]}>
+            <Text style={{ fontSize: 13, color: theme.colors.textMuted, textAlign: 'center' }}>
+              Belum ada pesan. Tulis kendala atau pertanyaan Anda di bawah untuk membuat tiket CS.
+            </Text>
+          </View>
+        )}
         {messages.map((m) => {
           const isUser = m.sender === 'USER';
           return (
@@ -777,7 +972,7 @@ export function LiveChatCsScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Balas CS Nisa..."
+            placeholder="Tulis pesan untuk CS Puro..."
             placeholderTextColor={theme.colors.textMuted}
             style={styles.composerInput}
           />
@@ -786,7 +981,7 @@ export function LiveChatCsScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -925,9 +1120,12 @@ export function LegalAccountScreen({
               style={[styles.dangerPillBtn, !confirmDelete && { opacity: 0.45 }]}
               onPress={() =>
                 Alert.alert(
-                  'Konfirmasi Hapus Akun',
-                  'Permintaan hapus akun dikirim. PII akan segera dianonimkan.',
-                  [{ text: 'Oke', onPress: onAccountDeleted }],
+                  'Konfirmasi Hapus Akun Permanen',
+                  'Data pribadi Anda akan dihapus/dianonimkan permanen. Lanjutkan?',
+                  [
+                    { text: 'Batal', style: 'cancel' },
+                    { text: 'Hapus Akun', style: 'destructive', onPress: onAccountDeleted },
+                  ],
                 )
               }
             >

@@ -199,4 +199,40 @@ describe('Puro End-to-End REST API Lifecycle', () => {
 
     await app.close();
   });
+
+  it('handles driver GPS heartbeat updates, Purworejo geofence validation, and route geometry', async () => {
+    const app = buildServer();
+
+    const geoRes = await app.inject({
+      method: 'GET',
+      url: '/v1/geofence/check?lat=-7.7139&lng=110.0085',
+    });
+    expect(geoRes.statusCode).toBe(200);
+    expect(geoRes.json().data.allowedDelivery).toBe(true);
+    expect(geoRes.json().data.zoneCode).toBe('PWR_KOTA');
+
+    const locRes = await app.inject({
+      method: 'PATCH',
+      url: '/v1/driver/location',
+      payload: { driverId: 'd-1', lat: -7.7152, lng: 110.0041 },
+    });
+    expect(locRes.statusCode).toBe(200);
+    expect(locRes.json().data.lat).toBeCloseTo(-7.7152, 4);
+    expect(locRes.json().data.lng).toBeCloseTo(110.0041, 4);
+
+    const routeRes = await app.inject({
+      method: 'POST',
+      url: '/v1/maps/route',
+      payload: {
+        pickup: { lat: -7.7139, lng: 110.0085 },
+        dropoff: { lat: -7.7248, lng: 109.9112 },
+      },
+    });
+    expect(routeRes.statusCode).toBe(200);
+    const routeData = routeRes.json().data;
+    expect(routeData.distanceMeters).toBeGreaterThan(5000);
+    expect(routeData.coordinates.length).toBeGreaterThanOrEqual(2);
+
+    await app.close();
+  });
 });

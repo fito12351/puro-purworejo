@@ -30,7 +30,11 @@ async function getReadyApp(): Promise<FastifyInstance> {
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   try {
     const app = await getReadyApp();
-    app.server.emit('request', req, res);
+    await new Promise<void>((resolve) => {
+      res.once('finish', resolve);
+      res.once('close', resolve);
+      app.server.emit('request', req, res);
+    });
   } catch (err) {
     appPromise = null;
     res.statusCode = 500;

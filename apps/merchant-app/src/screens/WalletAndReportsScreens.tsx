@@ -14,10 +14,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import {
-  TOP_MENUS,
   WEEKLY_REVENUE,
+  type CatalogProduct,
   type DaySchedule,
   type MerchantLedgerRow,
+  type MerchantOrder,
 } from '../data/merchantData';
 import { formatRp, merchantTheme as t } from '../theme';
 
@@ -25,11 +26,17 @@ import { formatRp, merchantTheme as t } from '../theme';
  * SCREEN 4: DOMPET UMKM DUAL-BALANCE (Stitch DompetUMKM.html)
  * ============================================================================ */
 export function WalletScreen({
+  storeName = 'Mitra UMKM Puro',
+  storeAddress = 'Purworejo',
+  bankSummary = 'Rekening Terdaftar Puro',
   pendingRp,
   availableRp,
   ledger,
   onOpenWithdraw,
 }: {
+  storeName?: string;
+  storeAddress?: string;
+  bankSummary?: string;
   pendingRp: number;
   availableRp: number;
   ledger: MerchantLedgerRow[];
@@ -45,7 +52,9 @@ export function WalletScreen({
     >
       <View style={[styles.simpleHeader, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
         <Text style={styles.pageTitle}>Dompet UMKM</Text>
-        <Text style={styles.pageSub}>Warung Bu Siti · Jl. Brigjen Katamso No. 21</Text>
+        <Text style={styles.pageSub}>
+          {storeName} · {storeAddress}
+        </Text>
       </View>
 
       <View style={styles.padBody}>
@@ -76,7 +85,7 @@ export function WalletScreen({
 
           <View style={styles.bankChip}>
             <Ionicons name="business-outline" size={14} color="#D1FADF" />
-            <Text style={styles.bankChipText}>BRI •••• 53-4 a.n. Siti Aminah</Text>
+            <Text style={styles.bankChipText}>{bankSummary}</Text>
           </View>
 
           <Pressable style={styles.withdrawGoldBtn} onPress={onOpenWithdraw}>
@@ -87,6 +96,12 @@ export function WalletScreen({
         {/* Transparent Ledger History */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Riwayat Mutasi · Transparan</Text>
+          {ledger.length === 0 && (
+            <Text style={styles.mutedSmall}>
+              Belum ada mutasi saldo. Pendapatan bersih 95% dari setiap pesanan selesai akan tercatat
+              otomatis di sini.
+            </Text>
+          )}
           {ledger.map((row) => {
             const isOut = row.amountRp < 0;
             return (
@@ -147,10 +162,14 @@ export function WalletScreen({
  * ============================================================================ */
 export function WithdrawScreen({
   availableRp,
+  bankLabel = 'Rekening Terdaftar',
+  bankOwner = 'Pemilik Toko',
   onBack,
   onSubmitWithdraw,
 }: {
   availableRp: number;
+  bankLabel?: string;
+  bankOwner?: string;
   onBack: () => void;
   onSubmitWithdraw: (amountRp: number) => void;
 }) {
@@ -198,8 +217,8 @@ export function WithdrawScreen({
               <Ionicons name="business" size={20} color={t.colors.purple} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>BRI •••• 53-4</Text>
-              <Text style={styles.mutedSmall}>a.n. Siti Aminah</Text>
+              <Text style={styles.cardTitle}>{bankLabel}</Text>
+              <Text style={styles.mutedSmall}>a.n. {bankOwner}</Text>
             </View>
           </View>
         </View>
@@ -249,7 +268,7 @@ export function WithdrawScreen({
         <View style={styles.infoNote}>
           <Ionicons name="time-outline" size={16} color={t.colors.amber} />
           <Text style={styles.infoNoteText}>
-            Dana pencairan diproses ke rekening BRI terdaftar maksimal 1×24 jam di hari kerja
+            Dana pencairan diproses ke rekening bank terdaftar maksimal 1×24 jam di hari kerja
             (Senin–Jumat). Minimal penarikan Rp20.000.
           </Text>
         </View>
@@ -273,17 +292,31 @@ export function WithdrawScreen({
  * SCREEN 8: LAPORAN OMZET & PENGATURAN TOKO (Stitch LaporanPengaturan.html)
  * ============================================================================ */
 export function ReportsAndSettingsScreen({
+  orders = [],
+  catalog = [],
   onBack,
   onOpenOperationalHours,
   onLogout,
+  onDeleteAccount,
+  bankSummary = 'Rekening Terverifikasi Puro',
 }: {
+  orders?: MerchantOrder[];
+  catalog?: CatalogProduct[];
   onBack: () => void;
   onOpenOperationalHours: () => void;
   onLogout: () => void;
+  onDeleteAccount?: () => void;
+  bankSummary?: string;
 }) {
   const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<'Harian' | 'Mingguan' | 'Bulanan'>('Mingguan');
-  const maxVal = Math.max(...WEEKLY_REVENUE.map((d) => d.rp));
+  const completedOrders = orders.filter((o) => o.status === 'COMPLETED');
+  const totalCompletedRp = completedOrders.reduce((sum, o) => sum + o.netRp, 0);
+  const maxVal = Math.max(1, ...WEEKLY_REVENUE.map((d) => d.rp));
+  const topMenus = [...catalog]
+    .filter((c) => c.soldToday > 0)
+    .sort((a, b) => b.soldToday - a.soldToday)
+    .slice(0, 5);
 
   return (
     <View style={styles.root}>
@@ -314,27 +347,18 @@ export function ReportsAndSettingsScreen({
               <Text style={styles.mutedSmall}>
                 Total {period === 'Harian' ? 'Hari Ini' : period === 'Mingguan' ? 'Minggu Ini' : 'Bulan Ini'}
               </Text>
-              <Text style={styles.revBig}>
-                {period === 'Harian'
-                  ? 'Rp482.500'
-                  : period === 'Mingguan'
-                    ? 'Rp3.120.000'
-                    : 'Rp12.840.000'}
-              </Text>
+              <Text style={styles.revBig}>{formatRp(totalCompletedRp)}</Text>
             </View>
             <View style={styles.orderCountPill}>
-              <Text style={styles.orderCountText}>
-                {period === 'Harian' ? '18 Order' : period === 'Mingguan' ? '112 Order' : '468 Order'}
-              </Text>
+              <Text style={styles.orderCountText}>{completedOrders.length} Order</Text>
             </View>
           </View>
 
           <Svg width="100%" height={138} viewBox="0 0 320 138">
             {WEEKLY_REVENUE.map((d, i) => {
-              const barH = Math.round((d.rp / maxVal) * 86);
+              const barH = d.rp > 0 ? Math.max(6, Math.round((d.rp / maxVal) * 86)) : 4;
               const x = 14 + i * 44;
               const y = 104 - barH;
-              const isPeak = d.day === 'Sab';
               return (
                 <React.Fragment key={d.day}>
                   <Rect
@@ -343,7 +367,7 @@ export function ReportsAndSettingsScreen({
                     width="24"
                     height={barH}
                     rx="7"
-                    fill={isPeak ? t.colors.emerald : t.colors.purple}
+                    fill={d.rp > 0 ? t.colors.purple : t.colors.border}
                   />
                   <SvgText
                     x={x + 12}
@@ -362,19 +386,26 @@ export function ReportsAndSettingsScreen({
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Menu Terlaris Minggu Ini</Text>
-          {TOP_MENUS.map((m) => (
-            <View key={m.rank} style={styles.topMenuRow}>
-              <View style={styles.rankBadge}>
-                <Text style={styles.rankText}>{m.rank}</Text>
+          <Text style={styles.cardTitle}>Menu Terlaris</Text>
+          {topMenus.length === 0 ? (
+            <Text style={styles.mutedSmall}>
+              Belum ada data penjualan menu. Statistik menu terlaris akan tampil otomatis setelah
+              pesanan selesai.
+            </Text>
+          ) : (
+            topMenus.map((m, idx) => (
+              <View key={m.id} style={styles.topMenuRow}>
+                <View style={styles.rankBadge}>
+                  <Text style={styles.rankText}>{idx + 1}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.ledgerTitle}>{m.name}</Text>
+                  <Text style={styles.ledgerSub}>{m.soldToday} terjual</Text>
+                </View>
+                <Text style={styles.topMenuRev}>{formatRp(m.priceRp * m.soldToday)}</Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ledgerTitle}>{m.name}</Text>
-                <Text style={styles.ledgerSub}>{m.sold}</Text>
-              </View>
-              <Text style={styles.topMenuRev}>{formatRp(m.revRp)}</Text>
-            </View>
-          ))}
+            ))
+          )}
         </View>
 
         {/* Store Settings Links */}
@@ -398,7 +429,7 @@ export function ReportsAndSettingsScreen({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.ledgerTitle}>Rekening Pencairan</Text>
-              <Text style={styles.ledgerSub}>BRI •••• 53-4 · a.n. Siti Aminah</Text>
+              <Text style={styles.ledgerSub}>{bankSummary}</Text>
             </View>
             <View style={styles.verifiedBadge}>
               <Text style={styles.verifiedBadgeText}>Aktif</Text>
@@ -416,8 +447,16 @@ export function ReportsAndSettingsScreen({
             style={styles.settingRow}
             onPress={() =>
               Alert.alert(
-                'Hapus Akun Mitra',
-                'Sesuai kebijakan Play Store, pengajuan hapus akun akan menonaktifkan toko dan menganonimkan PII setelah seluruh saldo selesai dicairkan.',
+                'Konfirmasi Hapus Akun Mitra',
+                'Akun toko Anda akan dinonaktifkan permanen dan data pribadi dianonimkan (sesuai kebijakan Google Play). Pastikan tidak ada pesanan aktif. Lanjutkan?',
+                [
+                  { text: 'Batal', style: 'cancel' },
+                  {
+                    text: 'Hapus Akun',
+                    style: 'destructive',
+                    onPress: () => onDeleteAccount?.(),
+                  },
+                ],
               )
             }
           >
@@ -434,10 +473,12 @@ export function ReportsAndSettingsScreen({
  * SCREEN 14: ATUR JAM OPERASIONAL (Stitch JamOperasional.html)
  * ============================================================================ */
 export function OperationalHoursScreen({
+  storeName = 'Toko Anda',
   schedule,
   onBack,
   onSaveSchedule,
 }: {
+  storeName?: string;
   schedule: DaySchedule[];
   onBack: () => void;
   onSaveSchedule: (next: DaySchedule[]) => void;
@@ -465,8 +506,8 @@ export function OperationalHoursScreen({
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.cardTitle}>Jadwal Buka Otomatis Aktif</Text>
               <Text style={styles.mutedSmall}>
-                Warung Bu Siti tampil buka di aplikasi Puro sesuai jam di bawah. Anda tetap bisa
-                tutup mendadak dari Beranda.
+                {storeName} tampil buka di aplikasi Puro sesuai jam di bawah. Anda tetap bisa tutup
+                mendadak dari Beranda.
               </Text>
             </View>
             <Switch

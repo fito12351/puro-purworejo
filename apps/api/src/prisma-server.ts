@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { Server as SocketIOServer } from 'socket.io';
@@ -10,10 +10,15 @@ import {
   CreateProductSchema,
   CreateSupportTicketSchema,
   DEFAULT_SYSTEM_CONFIG,
+  DriverLocationUpdateSchema,
+  fetchOsrmRoute,
   GoogleAuthSchema,
   LoginEmailSchema,
   PricingQuoteSchema,
+  PublicDeleteAccountRequestSchema,
   RegisterSchema,
+  RouteRequestSchema,
+  SystemConfigSchema,
   type OrderStatus,
   type SystemConfig,
   type UserRole,
@@ -42,6 +47,7 @@ import {
   hashPassword,
   requireAuth,
   signAccessToken,
+  verifyAccessToken,
   verifyGoogleIdToken,
   verifyPassword,
 } from './services/auth.service';
@@ -54,27 +60,11 @@ async function estimateRouteDistanceMeters(
   dropoff?: { lat: number; lng: number },
 ): Promise<number> {
   if (!dropoff) return 0;
-
-  const osrmBase = process.env.OSRM_BASE_URL?.trim();
-  if (osrmBase) {
-    try {
-      const url = `${osrmBase.replace(/\/+$/, '')}/route/v1/driving/${pickup.lng},${pickup.lat};${dropoff.lng},${dropoff.lat}?overview=false`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
-      if (res.ok) {
-        const json = (await res.json()) as { routes?: Array<{ distance?: number }> };
-        const meters = json.routes?.[0]?.distance;
-        if (typeof meters === 'number' && meters > 0) {
-          return Math.max(500, Math.round(meters));
-        }
-      }
-    } catch {
-      console.warn('[OSRM] Tidak dapat dihubungi, fallback ke Haversine x 1.35');
-    }
-  }
-
-  const dLat = (dropoff.lat - pickup.lat) * 111_320;
-  const dLng = (dropoff.lng - pickup.lng) * 110_200;
-  return Math.max(500, Math.round(Math.hypot(dLat, dLng) * 1.35));
+  const route = await fetchOsrmRoute(pickup, dropoff, {
+    osrmBaseUrl: process.env.OSRM_BASE_URL,
+    timeoutMs: 2800,
+  });
+  return route.distanceMeters;
 }
 
 function mapCategoryLabel(category: string): string {
@@ -103,41 +93,135 @@ export function buildPrismaServer(prisma: PrismaClient) {
   const allowedOrigins = process.env.CORS_ORIGINS?.split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  const hasExplicitCors = Boolean(allowedOrigins && allowedOrigins.length > 0);
 
   app.register(cors, {
-    origin: allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : true,
-    credentials: true,
+    origin: hasExplicitCors ? allowedOrigins : true,
+    credentials: hasExplicitCors,
   });
 
+  app.setErrorHandler((err: unknown, _request, reply) => {
+    const prismaCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (prismaCode === 'P2002') {
+      return reply.status(409).send({
+        success: false,
+        error: { code: 'CONFLICT', message: 'Data sudah terdaftar di sistem.' },
+      });
+    }
+    if (prismaCode === 'P2025') {
+      return reply.status(404).send({
+        success: false,
+        error: { code: 'NOT_FOUND', message: 'Data tidak ditemukan.' },
+      });
+    }
+    if (prismaCode === 'P2003') {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_REFERENCE', message: 'Referensi data tidak valid.' },
+      });
+    }
+    const statusCode =
+      typeof err === 'object' && err !== null && 'statusCode' in err
+        ? Number((err as { statusCode?: unknown }).statusCode) || 500
+        : 500;
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    return reply.status(statusCode).send({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message },
+    });
+  });
+
+  const isAdminRole = (roles: ReadonlyArray<UserRole>): boolean =>
+    roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+
   const io = new SocketIOServer(app.server, {
-    cors: { origin: allowedOrigins && allowedOrigins.length > 0 ? allowedOrigins : '*' },
+    cors: { origin: hasExplicitCors ? allowedOrigins : '*' },
+  });
+
+  io.use((socket, next) => {
+    const rawAuth =
+      (typeof socket.handshake.auth?.token === 'string' ? socket.handshake.auth.token : null) ??
+      (typeof socket.handshake.headers.authorization === 'string' &&
+      socket.handshake.headers.authorization.startsWith('Bearer ')
+        ? socket.handshake.headers.authorization.slice(7).trim()
+        : null);
+    if (!rawAuth) {
+      return next(new Error('UNAUTHORIZED'));
+    }
+    const payload = verifyAccessToken(rawAuth);
+    if (!payload) {
+      return next(new Error('UNAUTHORIZED'));
+    }
+    socket.data.auth = payload;
+    return next();
   });
 
   io.on('connection', (socket) => {
-    socket.on('order:join', (orderId: string) => {
-      void socket.join(`order:${orderId}`);
+    const socketAuth = socket.data.auth as
+      | { sub: string; roles: UserRole[]; driverId?: string | null; merchantId?: string | null }
+      | undefined;
+
+    socket.on('order:join', async (orderId: string) => {
+      if (!socketAuth || typeof orderId !== 'string') return;
+      if (isAdminRole(socketAuth.roles)) {
+        void socket.join(`order:${orderId}`);
+        return;
+      }
+      const order = await prisma.order
+        .findFirst({
+          where: { OR: [{ id: orderId }, { orderCode: orderId }] },
+          select: { id: true, buyerId: true, merchantId: true, driverId: true },
+        })
+        .catch(() => null);
+      if (
+        order &&
+        (order.buyerId === socketAuth.sub ||
+          (socketAuth.merchantId && order.merchantId === socketAuth.merchantId) ||
+          (socketAuth.driverId && order.driverId === socketAuth.driverId))
+      ) {
+        void socket.join(`order:${order.id}`);
+      }
     });
-    socket.on('support:join', (ticketId: string) => {
-      void socket.join(`ticket:${ticketId}`);
+
+    socket.on('support:join', async (ticketId: string) => {
+      if (!socketAuth || typeof ticketId !== 'string') return;
+      if (isAdminRole(socketAuth.roles)) {
+        void socket.join(`ticket:${ticketId}`);
+        return;
+      }
+      const ticket = await prisma.supportTicket
+        .findUnique({ where: { id: ticketId }, select: { id: true, reporterId: true } })
+        .catch(() => null);
+      if (ticket && ticket.reporterId === socketAuth.sub) {
+        void socket.join(`ticket:${ticket.id}`);
+      }
     });
+
     socket.on('admin:join', () => {
+      if (!socketAuth || !isAdminRole(socketAuth.roles)) return;
       void socket.join('admin:ops');
     });
+
     socket.on(
       'driver:location:update',
-      async (payload: { driverId?: string; orderId?: string; lat: number; lng: number }) => {
-        if (payload.driverId) {
-          await geo.updateDriverLocation(payload.driverId, payload.lat, payload.lng);
-          await prisma.driver
-            .update({
-              where: { id: payload.driverId },
-              data: { lastLat: payload.lat, lastLng: payload.lng, lastLocationAt: new Date() },
-            })
-            .catch(() => {});
-          io.to('admin:ops').emit('driver:location', payload);
-        }
+      async (payload: { orderId?: string; lat: number; lng: number }) => {
+        if (!socketAuth?.driverId) return;
+        if (!Number.isFinite(payload.lat) || !Number.isFinite(payload.lng)) return;
+        const driverId = socketAuth.driverId;
+        await geo.updateDriverLocation(driverId, payload.lat, payload.lng);
+        await prisma.driver
+          .update({
+            where: { id: driverId },
+            data: { lastLat: payload.lat, lastLng: payload.lng, lastLocationAt: new Date() },
+          })
+          .catch(() => {});
+        const safePayload = { driverId, orderId: payload.orderId, lat: payload.lat, lng: payload.lng };
+        io.to('admin:ops').emit('driver:location', safePayload);
         if (payload.orderId) {
-          io.to(`order:${payload.orderId}`).emit('order:driver:location', payload);
+          io.to(`order:${payload.orderId}`).emit('order:driver:location', safePayload);
         }
       },
     );
@@ -178,6 +262,10 @@ export function buildPrismaServer(prisma: PrismaClient) {
     status: OrderStatus;
     pickupAddress: string;
     dropoffAddress: string | null;
+    pickupLat?: number | null;
+    pickupLng?: number | null;
+    dropoffLat?: number | null;
+    dropoffLng?: number | null;
     distanceMeters: number;
     itemsSubtotalRp: number;
     deliveryFeeRp: number;
@@ -220,6 +308,10 @@ export function buildPrismaServer(prisma: PrismaClient) {
       itemsSummary,
       pickupAddress: o.pickupAddress,
       dropoffAddress: o.dropoffAddress ?? `Ambil Sendiri di ${o.merchant?.name ?? 'Toko'}`,
+      pickupLat: o.pickupLat ?? null,
+      pickupLng: o.pickupLng ?? null,
+      dropoffLat: o.dropoffLat ?? null,
+      dropoffLng: o.dropoffLng ?? null,
       distanceMeters: o.distanceMeters,
       breakdown: {
         itemsSubtotalRp: o.itemsSubtotalRp,
@@ -285,10 +377,16 @@ export function buildPrismaServer(prisma: PrismaClient) {
     };
   });
 
-  app.get('/v1/geofence/check', async (request) => {
+  app.get('/v1/geofence/check', async (request, reply) => {
     const q = request.query as { lat?: string; lng?: string };
     const lat = Number(q.lat ?? -7.714);
     const lng = Number(q.lng ?? 110.008);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_COORDINATES', message: 'Koordinat lat/lng tidak valid.' },
+      });
+    }
 
     const matched = await prisma.$queryRaw<
       Array<{ code: string; name: string; isActive: boolean }>
@@ -296,6 +394,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       SELECT code, name, "isActive"
       FROM "GeofenceZone"
       WHERE ST_Contains(boundary, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326))
+      ORDER BY "isActive" DESC, wave ASC
       LIMIT 1
     `;
     const zone = matched[0];
@@ -311,6 +410,21 @@ export function buildPrismaServer(prisma: PrismaClient) {
         zoneName: zone?.name ?? (inPurworejo ? 'Kabupaten Purworejo' : 'Di luar Purworejo'),
       },
     };
+  });
+
+  app.post('/v1/maps/route', async (request, reply) => {
+    const parsed = RouteRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
+    const route = await fetchOsrmRoute(parsed.data.pickup, parsed.data.dropoff, {
+      osrmBaseUrl: process.env.OSRM_BASE_URL,
+      timeoutMs: 3200,
+    });
+    return { success: true, data: route };
   });
 
   // ==========================================================================
@@ -488,8 +602,8 @@ export function buildPrismaServer(prisma: PrismaClient) {
           error: { code: 'INVALID_GOOGLE_TOKEN', message: 'Token Google Sign-In tidak valid atau kadaluarsa.' },
         });
       }
-    } else if (!process.env.GOOGLE_CLIENT_ID && parsed.data.email) {
-      // Hanya diperbolehkan di mode sandbox sebelum GOOGLE_CLIENT_ID diset
+    } else if (process.env.NODE_ENV !== 'production' && !process.env.GOOGLE_CLIENT_ID && parsed.data.email) {
+      // Hanya diperbolehkan di mode dev/test lokal sebelum GOOGLE_CLIENT_ID diset
       googleProfile = {
         email: parsed.data.email.toLowerCase(),
         fullName: parsed.data.fullName ?? parsed.data.email.split('@')[0] ?? 'Pengguna Puro',
@@ -512,6 +626,11 @@ export function buildPrismaServer(prisma: PrismaClient) {
           roles: ['BUYER'],
           status: 'ACTIVE',
         },
+      });
+    } else if (user.status !== 'ACTIVE') {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'ACCOUNT_INACTIVE', message: 'Akun Anda sedang dinonaktifkan atau telah dihapus.' },
       });
     }
 
@@ -572,22 +691,78 @@ export function buildPrismaServer(prisma: PrismaClient) {
     };
   });
 
-  app.post('/v1/webhooks/meta-whatsapp', async (request) => {
-    const payload = (request.body ?? {}) as { text?: string; from?: string };
-    const code = payload.text ? extractVerificationCodeFromWaText(payload.text) : null;
+  app.get('/v1/webhooks/meta-whatsapp', async (request, reply) => {
+    const q = request.query as {
+      'hub.mode'?: string;
+      'hub.verify_token'?: string;
+      'hub.challenge'?: string;
+    };
+    const expectedToken = process.env.META_WA_VERIFY_TOKEN?.trim() || 'puro-wa-verify-token';
+    if (q['hub.mode'] === 'subscribe' && q['hub.verify_token'] === expectedToken && q['hub.challenge']) {
+      return reply.status(200).type('text/plain').send(q['hub.challenge']);
+    }
+    return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+  });
+
+  app.post('/v1/webhooks/meta-whatsapp', async (request, reply) => {
+    const metaSecret = process.env.META_APP_SECRET?.trim();
+    if (metaSecret) {
+      const sigHeader = String(request.headers['x-hub-signature-256'] ?? '');
+      const rawBody = JSON.stringify(request.body ?? {});
+      const expected = `sha256=${createHmac('sha256', metaSecret).update(rawBody).digest('hex')}`;
+      const a = Buffer.from(sigHeader, 'utf8');
+      const b = Buffer.from(expected, 'utf8');
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
+        return reply.status(403).send({ success: false, error: { code: 'INVALID_META_SIGNATURE' } });
+      }
+    } else if (process.env.NODE_ENV === 'production') {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'META_SECRET_REQUIRED', message: 'META_APP_SECRET wajib diset di production.' },
+      });
+    }
+
+    const raw = (request.body ?? {}) as {
+      text?: string;
+      from?: string;
+      entry?: Array<{
+        changes?: Array<{
+          value?: {
+            messages?: Array<{ from?: string; text?: { body?: string } }>;
+          };
+        }>;
+      }>;
+    };
+    const metaMsg = raw.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+    const incomingText = metaMsg?.text?.body ?? raw.text;
+    const incomingFrom = metaMsg?.from ?? raw.from;
+
+    const code = incomingText ? extractVerificationCodeFromWaText(incomingText) : null;
     if (code) {
       const challenge = await prisma.whatsappVerification.findUnique({ where: { code } });
       if (challenge && !challenge.verifiedAt && challenge.expiresAt > new Date()) {
+        const phoneTaken = incomingFrom
+          ? await prisma.user.findFirst({
+              where: { phone: incomingFrom, id: { not: challenge.userId } },
+              select: { id: true },
+            })
+          : null;
+        if (phoneTaken) {
+          return reply.status(409).send({
+            success: false,
+            error: { code: 'PHONE_ALREADY_USED', message: 'Nomor WhatsApp sudah terhubung ke akun lain.' },
+          });
+        }
         await prisma.$transaction([
           prisma.whatsappVerification.update({
             where: { id: challenge.id },
-            data: { verifiedAt: new Date(), targetPhone: payload.from ?? null },
+            data: { verifiedAt: new Date(), targetPhone: incomingFrom ?? null },
           }),
           prisma.user.update({
             where: { id: challenge.userId },
             data: {
               phoneVerifiedAt: new Date(),
-              ...(payload.from ? { phone: payload.from } : {}),
+              ...(incomingFrom ? { phone: incomingFrom } : {}),
             },
           }),
         ]);
@@ -595,25 +770,106 @@ export function buildPrismaServer(prisma: PrismaClient) {
     }
     return {
       success: true,
-      data: { verified: Boolean(code), matchedCode: code, senderPhone: payload.from ?? null },
+      data: { verified: Boolean(code), matchedCode: code, senderPhone: incomingFrom ?? null },
     };
+  });
+
+  app.post('/v1/users/delete-request', async (request, reply) => {
+    const parsed = PublicDeleteAccountRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
+    const { identifier, role, reason } = parsed.data;
+    const matchedUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ email: identifier.toLowerCase() }, { phone: identifier }],
+      },
+      select: { id: true },
+    });
+    const fallbackAdmin = matchedUser
+      ? null
+      : await prisma.user.findFirst({ select: { id: true } });
+    const reporterId = matchedUser?.id ?? fallbackAdmin?.id;
+    const ticketCode = `DEL-${Date.now().toString().slice(-6)}`;
+    if (reporterId) {
+      await prisma.supportTicket.create({
+        data: {
+          ticketCode,
+          reporterId,
+          reporterRole: role,
+          category: 'ACCOUNT_KYC',
+          priority: 'HIGH',
+          subject: `Permintaan Hapus Akun Web (${role}): ${identifier}`,
+          description: reason?.trim() || `Permintaan penghapusan akun dari formulir web publik untuk ${identifier}.`,
+          status: 'OPEN',
+        },
+      });
+    }
+    return reply.status(201).send({
+      success: true,
+      data: {
+        ticketCode,
+        status: 'RECEIVED',
+        message: 'Permintaan penghapusan akun telah dicatat. Tim CS Puro akan memverifikasi maksimal 1x24 jam kerja.',
+      },
+    });
   });
 
   app.delete('/v1/users/me', async (request, reply) => {
     const auth = requireAuth(request, reply);
     if (!auth) return;
-    await prisma.user.update({
-      where: { id: auth.sub },
-      data: {
-        fullName: 'Akun Dihapus',
-        email: `deleted-${auth.sub}@anonymized.puro.id`,
-        phone: null,
-        passwordHash: null,
-        googleId: null,
-        status: 'DELETED',
-        deletedAt: new Date(),
+    const activeOrderCount = await prisma.order.count({
+      where: {
+        OR: [{ buyerId: auth.sub }, { driver: { userId: auth.sub } }],
+        status: {
+          in: [
+            'PENDING_PAYMENT',
+            'WAITING_MERCHANT',
+            'MERCHANT_PREPARING',
+            'READY_FOR_PICKUP',
+            'SEARCHING_DRIVER',
+            'NEEDS_ADMIN_DISPATCH',
+            'DRIVER_ASSIGNED',
+            'DRIVER_AT_PICKUP',
+            'ON_DELIVERY',
+          ],
+        },
       },
     });
+    if (activeOrderCount > 0) {
+      return reply.status(409).send({
+        success: false,
+        error: {
+          code: 'ACTIVE_ORDERS_EXIST',
+          message: 'Selesaikan semua pesanan aktif sebelum menghapus akun.',
+        },
+      });
+    }
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: auth.sub },
+        data: {
+          fullName: 'Akun Dihapus',
+          email: `deleted-${auth.sub}@anonymized.puro.id`,
+          phone: null,
+          passwordHash: null,
+          googleId: null,
+          status: 'DELETED',
+          deletedAt: new Date(),
+        },
+      }),
+      prisma.driver.updateMany({
+        where: { userId: auth.sub },
+        data: { isOnline: false, isBusy: false },
+      }),
+      prisma.merchant.updateMany({
+        where: { userId: auth.sub },
+        data: { isOpen: false },
+      }),
+    ]);
     return {
       success: true,
       data: {
@@ -851,7 +1107,8 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply);
     if (!auth) return;
 
-    const idemKey = request.headers['idempotency-key'] as string | undefined;
+    const rawIdemKey = request.headers['idempotency-key'] as string | undefined;
+    const idemKey = rawIdemKey ? `${auth.sub}:${rawIdemKey}` : undefined;
     if (idemKey && orderIdempotency.has(idemKey)) {
       return reply.status(200).send({ success: true, data: orderIdempotency.get(idemKey) });
     }
@@ -866,9 +1123,15 @@ export function buildPrismaServer(prisma: PrismaClient) {
 
     const data = parsed.data;
     const [buyer, config] = await Promise.all([
-      prisma.user.findUniqueOrThrow({ where: { id: auth.sub } }),
+      prisma.user.findUnique({ where: { id: auth.sub } }),
       getSystemConfig(),
     ]);
+    if (!buyer || buyer.status !== 'ACTIVE') {
+      return reply.status(401).send({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Akun tidak aktif.' },
+      });
+    }
 
     const merchant =
       data.serviceType === 'PURO_KIRIM'
@@ -884,20 +1147,21 @@ export function buildPrismaServer(prisma: PrismaClient) {
       });
     }
 
-    // Validasi PostGIS Geofence pada alamat antar (jika DELIVERY)
+    // Validasi PostGIS Geofence pada alamat antar (WAJIB zona aktif untuk DELIVERY)
     if (data.fulfillmentType === 'DELIVERY' && data.dropoff) {
       const zoneHit = await prisma.$queryRaw<Array<{ code: string; isActive: boolean }>>`
         SELECT code, "isActive"
         FROM "GeofenceZone"
         WHERE ST_Contains(boundary, ST_SetSRID(ST_MakePoint(${data.dropoff.lng}, ${data.dropoff.lat}), 4326))
+        ORDER BY "isActive" DESC, wave ASC
         LIMIT 1
       `;
-      if (zoneHit[0] && !zoneHit[0].isActive) {
+      if (!zoneHit[0] || !zoneHit[0].isActive) {
         return reply.status(400).send({
           success: false,
           error: {
             code: 'OUTSIDE_ACTIVE_ZONE',
-            message: 'Alamat antar berada di kecamatan Purworejo yang belum aktif untuk pengiriman.',
+            message: 'Alamat antar berada di luar zona layanan aktif Kabupaten Purworejo.',
           },
         });
       }
@@ -913,14 +1177,27 @@ export function buildPrismaServer(prisma: PrismaClient) {
       notes?: string;
     }> = [];
 
-    if (data.items && data.items.length > 0) {
+    if (data.items && data.items.length > 0 && merchant) {
       const products = await prisma.product.findMany({
-        where: { id: { in: data.items.map((i) => i.productId) } },
+        where: {
+          id: { in: data.items.map((i) => i.productId) },
+          merchantId: merchant.id,
+          isAvailable: true,
+          deletedAt: null,
+        },
       });
       const productMap = new Map(products.map((p) => [p.id, p]));
       for (const item of data.items) {
         const prod = productMap.get(item.productId);
-        if (!prod) continue;
+        if (!prod) {
+          return reply.status(400).send({
+            success: false,
+            error: {
+              code: 'INVALID_PRODUCT',
+              message: `Menu (${item.productId}) tidak tersedia atau bukan milik toko ini.`,
+            },
+          });
+        }
         const sub = prod.priceRp * item.quantity;
         itemsSubtotalRp += sub;
         orderItemsToCreate.push({
@@ -932,6 +1209,13 @@ export function buildPrismaServer(prisma: PrismaClient) {
           notes: item.notes,
         });
       }
+    }
+
+    if (data.serviceType !== 'PURO_KIRIM' && orderItemsToCreate.length === 0) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'EMPTY_CART', message: 'Minimal pilih 1 menu yang tersedia untuk memesan.' },
+      });
     }
 
     const pickupLat = data.pickup?.lat ?? merchant?.lat ?? -7.7139;
@@ -947,13 +1231,21 @@ export function buildPrismaServer(prisma: PrismaClient) {
             { lat: dropoffLat, lng: dropoffLng },
           );
 
-    const breakdown = calculateOrderBreakdown({
-      serviceType: data.serviceType,
-      fulfillmentType: data.fulfillmentType,
-      itemsSubtotalRp,
-      distanceMeters,
-      config,
-    });
+    let breakdown: ReturnType<typeof calculateOrderBreakdown>;
+    try {
+      breakdown = calculateOrderBreakdown({
+        serviceType: data.serviceType,
+        fulfillmentType: data.fulfillmentType,
+        itemsSubtotalRp,
+        distanceMeters,
+        config,
+      });
+    } catch (err) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'PRICING_ERROR', message: (err as Error).message },
+      });
+    }
 
     if (data.paymentMethod === 'COD') {
       const codCheck = canUseCod({
@@ -1078,6 +1370,9 @@ export function buildPrismaServer(prisma: PrismaClient) {
     if (!order) {
       return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Order tidak ditemukan.' } });
     }
+    if (order.buyerId !== auth.sub && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN', message: 'Anda tidak berhak membayar order ini.' } });
+    }
     const gross = `${order.grandTotalRp}.00`;
     const serverKey = getMidtransServerKey();
     const signature_key = signMidtransWebhookPayload({
@@ -1108,6 +1403,9 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) {
       return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    }
+    if (order.buyerId !== auth.sub && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN', message: 'Anda tidak berhak membatalkan order ini.' } });
     }
     try {
       assertOrderTransition(order.status as OrderStatus, 'CANCELLED', 'BUYER');
@@ -1146,8 +1444,20 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply);
     if (!auth) return;
     const { id } = request.params as { id: string };
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ id }, { orderCode: id }] },
+      select: { id: true, buyerId: true, merchantId: true, driverId: true },
+    });
+    if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    const canView =
+      isAdminRole(auth.roles) ||
+      order.buyerId === auth.sub ||
+      (auth.merchantId && order.merchantId === auth.merchantId) ||
+      (auth.driverId && order.driverId === auth.driverId);
+    if (!canView) return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+
     const messages = await prisma.chatMessage.findMany({
-      where: { orderId: id },
+      where: { orderId: order.id },
       include: { sender: { select: { fullName: true, roles: true } } },
       orderBy: { createdAt: 'asc' },
     });
@@ -1170,12 +1480,28 @@ export function buildPrismaServer(prisma: PrismaClient) {
     if (!auth) return;
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { body?: string; imageUrl?: string; channel?: string };
+    const text = (body.body ?? '').trim();
+    if (!text && !body.imageUrl) {
+      return reply.status(400).send({ success: false, error: { code: 'EMPTY_MESSAGE', message: 'Pesan tidak boleh kosong.' } });
+    }
+    const order = await prisma.order.findFirst({
+      where: { OR: [{ id }, { orderCode: id }] },
+      select: { id: true, buyerId: true, merchantId: true, driverId: true },
+    });
+    if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    const canSend =
+      isAdminRole(auth.roles) ||
+      order.buyerId === auth.sub ||
+      (auth.merchantId && order.merchantId === auth.merchantId) ||
+      (auth.driverId && order.driverId === auth.driverId);
+    if (!canSend) return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+
     const created = await prisma.chatMessage.create({
       data: {
-        orderId: id,
+        orderId: order.id,
         senderId: auth.sub,
         channel: body.channel ?? 'BUYER_DRIVER',
-        body: body.body ?? '',
+        body: text,
         imageUrl: body.imageUrl,
       },
       include: { sender: { select: { fullName: true, roles: true } } },
@@ -1189,7 +1515,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       imageUrl: created.imageUrl,
       createdAt: created.createdAt.toISOString(),
     };
-    io.to(`order:${id}`).emit('chat:message', dto);
+    io.to(`order:${order.id}`).emit('chat:message', dto);
     return { success: true, data: dto };
   });
 
@@ -1223,6 +1549,14 @@ export function buildPrismaServer(prisma: PrismaClient) {
     });
 
     if (order && mapped === 'PAID' && order.paymentStatus !== 'PAID') {
+      const incomingGrossRp = Math.round(Number(payload.gross_amount));
+      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'AMOUNT_MISMATCH', message: 'Nominal webhook Midtrans tidak cocok dengan total order.' },
+        });
+      }
+
       const nextStatus: OrderStatus =
         order.status === 'PENDING_PAYMENT'
           ? order.serviceType === 'PURO_KIRIM'
@@ -1234,19 +1568,62 @@ export function buildPrismaServer(prisma: PrismaClient) {
         assertOrderTransition(order.status as OrderStatus, nextStatus, 'ADMIN');
       }
 
-      const updated = await prisma.order.update({
+      const updated = await prisma.$transaction(async (tx) => {
+        const claimed = await tx.order.updateMany({
+          where: { id: order.id, paymentStatus: { not: 'PAID' } },
+          data: {
+            paymentStatus: 'PAID',
+            paidAt: new Date(),
+            status: nextStatus,
+          },
+        });
+        if (claimed.count === 0) return null;
+        if (order.payment) {
+          await tx.payment.update({
+            where: { id: order.payment.id },
+            data: {
+              status: 'PAID',
+              paidAt: new Date(),
+              midtransTransactionId: payload.transaction_id ?? undefined,
+              paymentType: payload.payment_type ?? undefined,
+              rawWebhookPayloadJson: payload as unknown as object,
+            },
+          });
+        }
+        return tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          include: {
+            buyer: { select: { fullName: true } },
+            merchant: { select: { id: true, name: true } },
+            driver: { select: { id: true, user: { select: { fullName: true } } } },
+            items: true,
+            payment: true,
+          },
+        });
+      });
+
+      if (updated) {
+        emitOrderChange(toOrderDto(updated));
+        return {
+          success: true,
+          data: { orderId: payload.order_id, paymentStatus: mapped, orderStatus: updated.status },
+        };
+      }
+    }
+
+    if (order && (mapped === 'EXPIRED' || mapped === 'FAILED') && order.status === 'PENDING_PAYMENT') {
+      const cancelled = await prisma.order.update({
         where: { id: order.id },
         data: {
-          paymentStatus: 'PAID',
-          paidAt: new Date(),
-          status: nextStatus,
+          paymentStatus: mapped,
+          status: 'CANCELLED',
+          cancelReason: mapped === 'EXPIRED' ? 'Pembayaran Midtrans kedaluwarsa' : 'Pembayaran ditolak/dibatalkan',
+          cancelledBy: 'ADMIN',
+          cancelledAt: new Date(),
           payment: order.payment
             ? {
                 update: {
-                  status: 'PAID',
-                  paidAt: new Date(),
-                  midtransTransactionId: payload.transaction_id ?? undefined,
-                  paymentType: payload.payment_type ?? undefined,
+                  status: mapped,
                   rawWebhookPayloadJson: payload as unknown as object,
                 },
               }
@@ -1260,10 +1637,10 @@ export function buildPrismaServer(prisma: PrismaClient) {
           payment: true,
         },
       });
-      emitOrderChange(toOrderDto(updated));
+      emitOrderChange(toOrderDto(cancelled));
       return {
         success: true,
-        data: { orderId: payload.order_id, paymentStatus: mapped, orderStatus: updated.status },
+        data: { orderId: payload.order_id, paymentStatus: mapped, orderStatus: cancelled.status },
       };
     }
 
@@ -1276,15 +1653,18 @@ export function buildPrismaServer(prisma: PrismaClient) {
   // ==========================================================================
   // 4. MERCHANT APP ENDPOINTS (PuroMitra)
   // ==========================================================================
-  const resolveMerchant = async (authSub: string, merchantId?: string) => {
-    if (merchantId) {
+  const resolveMerchant = async (
+    auth: { sub: string; roles: ReadonlyArray<UserRole> },
+    merchantId?: string,
+  ) => {
+    if (merchantId && isAdminRole(auth.roles)) {
       return prisma.merchant.findUnique({
         where: { id: merchantId },
         include: { wallet: true, user: { select: { fullName: true } }, zone: { select: { name: true } } },
       });
     }
     return prisma.merchant.findUnique({
-      where: { userId: authSub },
+      where: { userId: auth.sub },
       include: { wallet: true, user: { select: { fullName: true } }, zone: { select: { name: true } } },
     });
   };
@@ -1293,7 +1673,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['MERCHANT', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { merchantId?: string };
-    const merchant = await resolveMerchant(auth.sub, q.merchantId);
+    const merchant = await resolveMerchant(auth, q.merchantId);
     if (!merchant) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND', message: 'Profil UMKM tidak ditemukan.' } });
     return {
       success: true,
@@ -1325,7 +1705,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['MERCHANT', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const body = (request.body ?? {}) as { merchantId?: string; isOpen?: boolean };
-    const merchant = await resolveMerchant(auth.sub, body.merchantId);
+    const merchant = await resolveMerchant(auth, body.merchantId);
     if (!merchant) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const updated = await prisma.merchant.update({
       where: { id: merchant.id },
@@ -1338,7 +1718,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['MERCHANT', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { merchantId?: string };
-    const merchant = await resolveMerchant(auth.sub, q.merchantId);
+    const merchant = await resolveMerchant(auth, q.merchantId);
     if (!merchant) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const products = await prisma.product.findMany({
       where: { merchantId: merchant.id, deletedAt: null },
@@ -1373,7 +1753,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } });
     }
-    const merchant = await resolveMerchant(auth.sub, raw.merchantId);
+    const merchant = await resolveMerchant(auth, raw.merchantId);
     if (!merchant) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const product = await prisma.product.create({
       data: {
@@ -1413,6 +1793,14 @@ export function buildPrismaServer(prisma: PrismaClient) {
     if (!parsed.success) {
       return reply.status(400).send({ success: false, error: { code: 'VALIDATION_ERROR' } });
     }
+    const existing = await prisma.product.findUnique({ where: { id } });
+    if (!existing) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles)) {
+      const callerMerchant = await resolveMerchant(auth);
+      if (!callerMerchant || existing.merchantId !== callerMerchant.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
     const updated = await prisma.product.update({
       where: { id },
       data: parsed.data,
@@ -1436,7 +1824,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['MERCHANT', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { merchantId?: string };
-    const merchant = await resolveMerchant(auth.sub, q.merchantId);
+    const merchant = await resolveMerchant(auth, q.merchantId);
     if (!merchant) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const orders = await prisma.order.findMany({
       where: { merchantId: merchant.id },
@@ -1459,6 +1847,12 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const { id } = request.params as { id: string };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles)) {
+      const callerMerchant = await resolveMerchant(auth);
+      if (!callerMerchant || order.merchantId !== callerMerchant.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
     try {
       assertOrderTransition(order.status as OrderStatus, 'MERCHANT_PREPARING', 'MERCHANT');
     } catch (err) {
@@ -1490,6 +1884,12 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const body = (request.body ?? {}) as { reason?: string };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles)) {
+      const callerMerchant = await resolveMerchant(auth);
+      if (!callerMerchant || order.merchantId !== callerMerchant.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
     try {
       assertOrderTransition(order.status as OrderStatus, 'CANCELLED', 'MERCHANT');
     } catch (err) {
@@ -1525,6 +1925,12 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const { id } = request.params as { id: string };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles)) {
+      const callerMerchant = await resolveMerchant(auth);
+      if (!callerMerchant || order.merchantId !== callerMerchant.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
     try {
       assertOrderTransition(order.status as OrderStatus, 'READY_FOR_PICKUP', 'MERCHANT');
     } catch (err) {
@@ -1567,10 +1973,16 @@ export function buildPrismaServer(prisma: PrismaClient) {
       include: { merchant: { include: { wallet: true } } },
     });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
-    if (order.selfPickupPin && body.pin !== order.selfPickupPin) {
+    if (!isAdminRole(auth.roles)) {
+      const callerMerchant = await resolveMerchant(auth);
+      if (!callerMerchant || order.merchantId !== callerMerchant.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
+    if (order.fulfillmentType !== 'SELF_PICKUP' || !order.selfPickupPin || body.pin !== order.selfPickupPin) {
       return reply.status(400).send({
         success: false,
-        error: { code: 'INVALID_PIN', message: 'PIN 4-digit pengambilan tidak cocok.' },
+        error: { code: 'INVALID_PIN', message: 'Verifikasi PIN hanya berlaku untuk order Self-Pickup dengan PIN 4-digit valid.' },
       });
     }
     try {
@@ -1583,6 +1995,16 @@ export function buildPrismaServer(prisma: PrismaClient) {
     }
 
     const config = await getSystemConfig();
+    if (order.merchant?.wallet) {
+      await ledger.creditPendingOnOrderCompleted({
+        orderId: order.id,
+        merchantWalletId: order.merchant.wallet.id,
+        merchantNetEarningRp: order.merchantNetEarningRp,
+        driverNetEarningRp: 0,
+        instantRelease: config.settlementReleaseMode === 'INSTANT_RELEASE',
+      });
+    }
+
     const updated = await prisma.order.update({
       where: { id: order.id },
       data: { status: 'COMPLETED', completedAt: new Date() },
@@ -1595,16 +2017,6 @@ export function buildPrismaServer(prisma: PrismaClient) {
       },
     });
 
-    if (order.merchant?.wallet) {
-      await ledger.creditPendingOnOrderCompleted({
-        orderId: order.id,
-        merchantWalletId: order.merchant.wallet.id,
-        merchantNetEarningRp: order.merchantNetEarningRp,
-        driverNetEarningRp: 0,
-        instantRelease: config.settlementReleaseMode === 'INSTANT_RELEASE',
-      });
-    }
-
     const dto = toOrderDto(updated);
     emitOrderChange(dto);
     return { success: true, data: dto };
@@ -1614,7 +2026,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['MERCHANT', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { merchantId?: string };
-    const merchant = await resolveMerchant(auth.sub, q.merchantId);
+    const merchant = await resolveMerchant(auth, q.merchantId);
     if (!merchant?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const entries = await prisma.walletTransaction.findMany({
       where: { walletId: merchant.wallet.id },
@@ -1653,7 +2065,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       return reply.status(400).send({ success: false, error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } });
     }
     const body = request.body as { merchantId?: string; amountRp: number };
-    const merchant = await resolveMerchant(auth.sub, body.merchantId);
+    const merchant = await resolveMerchant(auth, body.merchantId);
     if (!merchant?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
 
     const config = await getSystemConfig();
@@ -1703,15 +2115,18 @@ export function buildPrismaServer(prisma: PrismaClient) {
   // ==========================================================================
   // 5. DRIVER APP ENDPOINTS (PuroDriver)
   // ==========================================================================
-  const resolveDriver = async (authSub: string, driverId?: string) => {
-    if (driverId) {
+  const resolveDriver = async (
+    auth: { sub: string; roles: ReadonlyArray<UserRole> },
+    driverId?: string,
+  ) => {
+    if (driverId && isAdminRole(auth.roles)) {
       return prisma.driver.findUnique({
         where: { id: driverId },
         include: { wallet: true, user: { select: { fullName: true, phone: true } } },
       });
     }
     return prisma.driver.findUnique({
-      where: { userId: authSub },
+      where: { userId: auth.sub },
       include: { wallet: true, user: { select: { fullName: true, phone: true } } },
     });
   };
@@ -1720,7 +2135,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { driverId?: string };
-    const driver = await resolveDriver(auth.sub, q.driverId);
+    const driver = await resolveDriver(auth, q.driverId);
     if (!driver) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     return {
       success: true,
@@ -1749,8 +2164,14 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const body = (request.body ?? {}) as { driverId?: string; isOnline: boolean };
-    const driver = await resolveDriver(auth.sub, body.driverId);
+    const driver = await resolveDriver(auth, body.driverId);
     if (!driver) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (body.isOnline && driver.verificationStatus !== 'APPROVED' && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({
+        success: false,
+        error: { code: 'KYC_NOT_APPROVED', message: 'Akun driver menunggu verifikasi KYC sebelum dapat online.' },
+      });
+    }
     const updated = await prisma.driver.update({
       where: { id: driver.id },
       data: { isOnline: Boolean(body.isOnline) },
@@ -1761,11 +2182,59 @@ export function buildPrismaServer(prisma: PrismaClient) {
     return { success: true, data: { id: updated.id, isOnline: updated.isOnline } };
   });
 
+  app.patch('/v1/driver/location', async (request, reply) => {
+    const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
+    if (!auth) return;
+    const parsed = DriverLocationUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
+    const driver = await resolveDriver(auth, parsed.data.driverId);
+    if (!driver) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+
+    const now = new Date();
+    const updated = await prisma.driver.update({
+      where: { id: driver.id },
+      data: {
+        lastLat: parsed.data.lat,
+        lastLng: parsed.data.lng,
+        lastLocationAt: now,
+      },
+    });
+    await geo.updateDriverLocation(updated.id, parsed.data.lat, parsed.data.lng);
+    io.to('admin:ops').emit('driver:location', {
+      driverId: updated.id,
+      lat: parsed.data.lat,
+      lng: parsed.data.lng,
+      orderId: parsed.data.orderId,
+    });
+    if (parsed.data.orderId) {
+      io.to(`order:${parsed.data.orderId}`).emit('order:driver:location', {
+        driverId: updated.id,
+        lat: parsed.data.lat,
+        lng: parsed.data.lng,
+        orderId: parsed.data.orderId,
+      });
+    }
+    return {
+      success: true,
+      data: {
+        driverId: updated.id,
+        lat: parsed.data.lat,
+        lng: parsed.data.lng,
+        updatedAt: now.toISOString(),
+      },
+    };
+  });
+
   app.get('/v1/driver/orders', async (request, reply) => {
     const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { driverId?: string };
-    const driver = await resolveDriver(auth.sub, q.driverId);
+    const driver = await resolveDriver(auth, q.driverId);
     if (!driver) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
 
     const include = {
@@ -1810,8 +2279,11 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const { id } = request.params as { id: string };
-    const driver = await resolveDriver(auth.sub);
+    const driver = await resolveDriver(auth);
     if (!driver) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (driver.verificationStatus !== 'APPROVED' && !isAdminRole(auth.roles)) {
+      return reply.status(403).send({ success: false, error: { code: 'KYC_NOT_APPROVED', message: 'Akun driver belum disetujui KYC.' } });
+    }
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
 
@@ -1824,9 +2296,19 @@ export function buildPrismaServer(prisma: PrismaClient) {
       throw err;
     }
 
-    const updated = await prisma.order.update({
-      where: { id: order.id },
+    const claimed = await prisma.order.updateMany({
+      where: { id: order.id, driverId: null },
       data: { driverId: driver.id, status: 'DRIVER_ASSIGNED', driverAssignedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      return reply.status(409).send({
+        success: false,
+        error: { code: 'ORDER_ALREADY_TAKEN', message: 'Order sudah diambil driver lain.' },
+      });
+    }
+    await prisma.driver.update({ where: { id: driver.id }, data: { isBusy: true } });
+    const updated = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
       include: {
         buyer: { select: { fullName: true } },
         merchant: { select: { id: true, name: true } },
@@ -1835,7 +2317,6 @@ export function buildPrismaServer(prisma: PrismaClient) {
         payment: true,
       },
     });
-    await prisma.driver.update({ where: { id: driver.id }, data: { isBusy: true } });
     const dto = toOrderDto(updated);
     emitOrderChange(dto);
     return { success: true, data: dto };
@@ -1848,6 +2329,12 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const body = (request.body ?? {}) as { status: 'DRIVER_AT_PICKUP' | 'ON_DELIVERY' };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles)) {
+      const callerDriver = await resolveDriver(auth);
+      if (!callerDriver || order.driverId !== callerDriver.id) {
+        return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+      }
+    }
 
     try {
       assertOrderTransition(order.status as OrderStatus, body.status, 'DRIVER');
@@ -1888,8 +2375,11 @@ export function buildPrismaServer(prisma: PrismaClient) {
     });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
 
-    const driver = await resolveDriver(auth.sub, body.driverId ?? order.driverId ?? undefined);
+    const driver = await resolveDriver(auth, body.driverId ?? order.driverId ?? undefined);
     if (!driver?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (!isAdminRole(auth.roles) && order.driverId !== driver.id) {
+      return reply.status(403).send({ success: false, error: { code: 'FORBIDDEN' } });
+    }
 
     try {
       assertOrderTransition(order.status as OrderStatus, 'COMPLETED', 'DRIVER');
@@ -1901,10 +2391,37 @@ export function buildPrismaServer(prisma: PrismaClient) {
     }
 
     const config = await getSystemConfig();
+    // Jalankan ledger DAHULU sebelum menandai order COMPLETED agar jika saldo deposit COD kurang, order tidak terlanjur selesai!
+    if (order.paymentMethod === 'COD') {
+      const driverCommissionRp = Math.max(0, order.deliveryFeeRp - order.driverNetEarningRp);
+      try {
+        await ledger.deductCodCommissionFromDeposit({
+          orderId: order.id,
+          driverWalletId: driver.wallet.id,
+          platformDeductionRp: driverCommissionRp + order.buyerPlatformFeeRp,
+        });
+      } catch (err) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'INSUFFICIENT_COD_DEPOSIT', message: (err as Error).message },
+        });
+      }
+    } else {
+      await ledger.creditPendingOnOrderCompleted({
+        orderId: order.id,
+        merchantWalletId: order.merchant?.wallet?.id,
+        merchantNetEarningRp: order.merchantNetEarningRp,
+        driverWalletId: driver.wallet.id,
+        driverNetEarningRp: order.driverNetEarningRp,
+        instantRelease: config.settlementReleaseMode === 'INSTANT_RELEASE',
+      });
+    }
+
     const updated = await prisma.order.update({
       where: { id: order.id },
       data: {
         status: 'COMPLETED',
+        ...(order.paymentMethod === 'COD' ? { paymentStatus: 'PAID', paidAt: new Date() } : {}),
         deliveryProofPhotoUrl: body.deliveryProofPhotoUrl ?? 'https://media.puro.id/proof.jpg',
         completedAt: new Date(),
       },
@@ -1922,24 +2439,6 @@ export function buildPrismaServer(prisma: PrismaClient) {
       data: { isBusy: false, totalCompletedOrder: { increment: 1 } },
     });
 
-    if (order.paymentMethod === 'COD') {
-      const driverCommissionRp = Math.max(0, order.deliveryFeeRp - order.driverNetEarningRp);
-      await ledger.deductCodCommissionFromDeposit({
-        orderId: order.id,
-        driverWalletId: driver.wallet.id,
-        platformDeductionRp: driverCommissionRp + order.buyerPlatformFeeRp,
-      });
-    } else {
-      await ledger.creditPendingOnOrderCompleted({
-        orderId: order.id,
-        merchantWalletId: order.merchant?.wallet?.id,
-        merchantNetEarningRp: order.merchantNetEarningRp,
-        driverWalletId: driver.wallet.id,
-        driverNetEarningRp: order.driverNetEarningRp,
-        instantRelease: config.settlementReleaseMode === 'INSTANT_RELEASE',
-      });
-    }
-
     const updatedWallet = await prisma.wallet.findUniqueOrThrow({ where: { id: driver.wallet.id } });
     const dto = toOrderDto(updated);
     emitOrderChange(dto);
@@ -1950,7 +2449,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['DRIVER', 'ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const q = request.query as { driverId?: string };
-    const driver = await resolveDriver(auth.sub, q.driverId);
+    const driver = await resolveDriver(auth, q.driverId);
     if (!driver?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const entries = await prisma.walletTransaction.findMany({
       where: { walletId: driver.wallet.id },
@@ -1989,7 +2488,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       return reply.status(400).send({ success: false, error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() } });
     }
     const body = request.body as { driverId?: string; amountRp: number };
-    const driver = await resolveDriver(auth.sub, body.driverId);
+    const driver = await resolveDriver(auth, body.driverId);
     if (!driver?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const config = await getSystemConfig();
     const reqId = (request.headers['idempotency-key'] as string | undefined) ?? randomUUID();
@@ -2042,8 +2541,19 @@ export function buildPrismaServer(prisma: PrismaClient) {
         error: { code: 'INVALID_AMOUNT', message: 'Minimal top-up deposit COD Rp10.000.' },
       });
     }
-    const driver = await resolveDriver(auth.sub, body.driverId);
+    const driver = await resolveDriver(auth, body.driverId);
     if (!driver?.wallet) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    const source = body.source ?? 'AVAILABLE';
+    if (source !== 'AVAILABLE' && !isAdminRole(auth.roles)) {
+      return reply.status(400).send({
+        success: false,
+        error: {
+          code: 'MIDTRANS_SETTLEMENT_REQUIRED',
+          message:
+            'Top-up deposit via QRIS/VA memerlukan konfirmasi pembayaran Midtrans. Gunakan transfer instan dari Saldo Tersedia (Available) di MVP ini.',
+        },
+      });
+    }
     const topUpId = (request.headers['idempotency-key'] as string | undefined) ?? randomUUID();
 
     try {
@@ -2051,7 +2561,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
         topUpId,
         driverWalletId: driver.wallet.id,
         amountRp,
-        source: body.source ?? 'QRIS',
+        source,
       });
       const updatedWallet = await prisma.wallet.findUniqueOrThrow({ where: { id: driver.wallet.id } });
       return { success: true, data: { wallet: updatedWallet } };
@@ -2174,7 +2684,12 @@ export function buildPrismaServer(prisma: PrismaClient) {
       openTicketsCount,
       walletAgg,
     ] = await Promise.all([
-      prisma.order.findMany({ select: { grandTotalRp: true, platformNetRevenueRp: true, status: true } }),
+      prisma.order.findMany({
+        where: {
+          status: { notIn: ['CANCELLED', 'PENDING_PAYMENT'] },
+        },
+        select: { grandTotalRp: true, platformNetRevenueRp: true, status: true },
+      }),
       prisma.driver.count({ where: { isOnline: true, verificationStatus: 'APPROVED' } }),
       prisma.merchant.count({ where: { isOpen: true, verificationStatus: 'APPROVED' } }),
       prisma.merchant.count({ where: { verificationStatus: 'PENDING_VERIFICATION' } }),
@@ -2283,6 +2798,20 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const body = (request.body ?? {}) as { driverId?: string };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    if (order.fulfillmentType === 'SELF_PICKUP') {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'INVALID_FULFILLMENT', message: 'Order Self-Pickup tidak memerlukan driver.' },
+      });
+    }
+    try {
+      assertOrderTransition(order.status as OrderStatus, 'DRIVER_ASSIGNED', 'ADMIN');
+    } catch (err) {
+      if (err instanceof InvalidStateTransitionError) {
+        return reply.status(err.statusCode).send({ success: false, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
     const driver = body.driverId
       ? await prisma.driver.findUnique({ where: { id: body.driverId }, include: { user: true } })
       : await prisma.driver.findFirst({ where: { verificationStatus: 'APPROVED', isOnline: true }, include: { user: true } });
@@ -2313,6 +2842,14 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const body = (request.body ?? {}) as { reason?: string };
     const order = await prisma.order.findFirst({ where: { OR: [{ id }, { orderCode: id }] } });
     if (!order) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+    try {
+      assertOrderTransition(order.status as OrderStatus, 'CANCELLED', 'ADMIN');
+    } catch (err) {
+      if (err instanceof InvalidStateTransitionError) {
+        return reply.status(err.statusCode).send({ success: false, error: { code: err.code, message: err.message } });
+      }
+      throw err;
+    }
 
     const updated = await prisma.order.update({
       where: { id: order.id },
@@ -2330,6 +2867,9 @@ export function buildPrismaServer(prisma: PrismaClient) {
         payment: true,
       },
     });
+    if (order.driverId) {
+      await prisma.driver.update({ where: { id: order.driverId }, data: { isBusy: false } }).catch(() => {});
+    }
     await recordAudit(auth.sub, 'FORCE_CANCEL_ORDER', order.orderCode, { reason: body.reason });
     const dto = toOrderDto(updated);
     emitOrderChange(dto);
@@ -2481,12 +3021,18 @@ export function buildPrismaServer(prisma: PrismaClient) {
   app.patch('/v1/admin/config', async (request, reply) => {
     const auth = requireAuth(request, reply, ['ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
-    const patch = (request.body ?? {}) as Partial<SystemConfig>;
+    const parsed = SystemConfigSchema.partial().safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
     await prisma.systemConfig.update({
       where: { id: 'singleton' },
-      data: { ...patch, updatedByAdminId: auth.sub },
+      data: { ...parsed.data, updatedByAdminId: auth.sub },
     });
-    await recordAudit(auth.sub, 'UPDATE_SYSTEM_CONFIG', 'singleton', patch);
+    await recordAudit(auth.sub, 'UPDATE_SYSTEM_CONFIG', 'singleton', parsed.data);
     return { success: true, data: await getSystemConfig() };
   });
 
@@ -2607,14 +3153,24 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { transferRef?: string };
     const ref = body.transferRef ?? `BIFAST-${Math.floor(100000 + Math.random() * 899999)}`;
-    const updated = await prisma.withdrawRequest.update({
-      where: { id },
+    const claimed = await prisma.withdrawRequest.updateMany({
+      where: { id, status: 'REQUESTED' },
       data: {
         status: 'COMPLETED',
         externalPayoutRef: ref,
         processedByAdminId: auth.sub,
         processedAt: new Date(),
       },
+    });
+    if (claimed.count === 0) {
+      return reply.status(409).send({
+        success: false,
+        error: { code: 'WITHDRAW_NOT_REQUESTED', message: 'Withdraw sudah diproses atau tidak ditemukan.' },
+      });
+    }
+    const updated = await prisma.withdrawRequest.findUniqueOrThrow({
+      where: { id },
+      include: { wallet: { select: { ownerType: true } } },
     });
     await recordAudit(auth.sub, 'COMPLETE_WITHDRAW', updated.withdrawCode, { transferRef: ref });
     return {
@@ -2624,7 +3180,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
         code: updated.withdrawCode,
         walletId: updated.walletId,
         ownerName: updated.bankAccountName,
-        role: 'UMKM',
+        role: updated.wallet.ownerType === 'DRIVER' ? 'Driver' : 'UMKM',
         bank: `${updated.bankCode} ${updated.bankAccountNumber}`,
         amountRp: updated.amountRp,
         status: 'PAID',
@@ -2639,26 +3195,30 @@ export function buildPrismaServer(prisma: PrismaClient) {
     if (!auth) return;
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { reason?: string };
-    const wd = await prisma.withdrawRequest.findUnique({ where: { id } });
-    if (!wd) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
-    if (wd.status === 'REQUESTED') {
-      await ledger.rejectWithdrawReversal({
-        withdrawRequestId: wd.id,
-        walletId: wd.walletId,
-        amountRp: wd.amountRp,
-        reason: body.reason ?? 'Nomor rekening tidak cocok',
+    const reason = body.reason ?? 'Nomor rekening tidak cocok';
+    const claimed = await prisma.withdrawRequest.updateMany({
+      where: { id, status: 'REQUESTED' },
+      data: {
+        status: 'REJECTED',
+        rejectionReason: reason,
+        processedByAdminId: auth.sub,
+        processedAt: new Date(),
+      },
+    });
+    if (claimed.count === 0) {
+      return reply.status(409).send({
+        success: false,
+        error: { code: 'WITHDRAW_NOT_REQUESTED', message: 'Withdraw sudah diproses sebelumnya.' },
       });
-      await prisma.withdrawRequest.update({
-        where: { id: wd.id },
-        data: {
-          status: 'REJECTED',
-          rejectionReason: body.reason ?? 'Nomor rekening tidak cocok',
-          processedByAdminId: auth.sub,
-          processedAt: new Date(),
-        },
-      });
-      await recordAudit(auth.sub, 'REJECT_WITHDRAW', wd.withdrawCode, { reason: body.reason });
     }
+    const wd = await prisma.withdrawRequest.findUniqueOrThrow({ where: { id } });
+    await ledger.rejectWithdrawReversal({
+      withdrawRequestId: wd.id,
+      walletId: wd.walletId,
+      amountRp: wd.amountRp,
+      reason,
+    });
+    await recordAudit(auth.sub, 'REJECT_WITHDRAW', wd.withdrawCode, { reason });
     return { success: true, data: { id: wd.id, status: 'REJECTED' } };
   });
 
@@ -2702,7 +3262,11 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const auth = requireAuth(request, reply, ['ADMIN', 'SUPER_ADMIN']);
     if (!auth) return;
     const { id } = request.params as { id: string };
-    const promo = await prisma.promoBanner.findUnique({ where: { id } });
+    const promo = await prisma.promoBanner.findFirst({
+      where: {
+        OR: [{ id }, { title: { startsWith: id, mode: 'insensitive' } }],
+      },
+    });
     if (!promo) return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
     const updated = await prisma.promoBanner.update({
       where: { id: promo.id },

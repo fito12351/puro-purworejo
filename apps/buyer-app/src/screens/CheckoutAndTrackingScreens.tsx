@@ -15,11 +15,11 @@ import {
   calculateOrderBreakdown,
   canUseCod,
   type FulfillmentType,
+  type LatLng,
+  type OrderStatus,
   type PaymentMethod,
 } from '@puro/shared';
 import {
-  MERCHANTS,
-  MENU_ITEMS,
   type MerchantStore,
   type MenuItem,
   type PromoVoucher,
@@ -32,6 +32,8 @@ import { formatRp, theme } from '../theme';
  * SCREEN 3: CHECKOUT PESANAN (Stitch Checkout.html)
  * ============================================================================ */
 interface CheckoutProps {
+  merchants?: MerchantStore[];
+  menuItems?: MenuItem[];
   cart: Record<string, number>;
   selectedAddress: SavedAddress;
   selectedVoucher: PromoVoucher | null;
@@ -46,15 +48,19 @@ interface CheckoutProps {
     fulfillment: FulfillmentType;
     paymentMethod: PaymentMethod;
     totalRp: number;
+    merchantId: string;
     merchantName: string;
     items: Array<{ item: MenuItem; qty: number }>;
+    note?: string;
   }) => void;
   onPlaceOrderDirectly: (payload: {
     fulfillment: FulfillmentType;
     paymentMethod: PaymentMethod;
     totalRp: number;
+    merchantId: string;
     merchantName: string;
     items: Array<{ item: MenuItem; qty: number }>;
+    note?: string;
   }) => void;
 }
 
@@ -93,6 +99,8 @@ const PAYMENT_OPTIONS: Array<{
 ];
 
 export function CheckoutScreen({
+  merchants = [],
+  menuItems = [],
   cart,
   selectedAddress,
   selectedVoucher,
@@ -111,32 +119,67 @@ export function CheckoutScreen({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MIDTRANS_QRIS');
   const [note, setNote] = useState('');
 
-  const cartEntries = MENU_ITEMS.filter((i) => (cart[i.id] ?? 0) > 0).map((item) => ({
-    item,
-    qty: cart[item.id] ?? 0,
-  }));
+  const cartEntries = menuItems
+    .filter((i) => (cart[i.id] ?? 0) > 0)
+    .map((item) => ({
+      item,
+      qty: cart[item.id] ?? 0,
+    }));
 
   const fallbackEntries: Array<{ item: MenuItem; qty: number }> =
-    cartEntries.length > 0 ? cartEntries : [{ item: MENU_ITEMS[0]!, qty: 1 }];
+    cartEntries.length > 0 ? cartEntries : [];
 
-  const firstMerchant: MerchantStore =
-    MERCHANTS.find((m) => m.id === fallbackEntries[0]!.item.merchantId) ?? MERCHANTS[0]!;
+  const firstMerchant: MerchantStore | undefined =
+    (fallbackEntries[0]
+      ? merchants.find((m) => m.id === fallbackEntries[0]!.item.merchantId)
+      : undefined) ?? merchants[0];
+
+  if (!firstMerchant) {
+    return (
+      <View style={styles.root}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+          <Pressable style={styles.iconBtn} onPress={onBack}>
+            <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
+          </Pressable>
+          <Text style={styles.topTitle}>Checkout Pesanan</Text>
+          <View style={{ width: 38 }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 }}>
+          <Ionicons name="bag-outline" size={40} color={theme.colors.textMuted} />
+          <Text style={{ fontSize: 16, fontWeight: '800', color: theme.colors.ink }}>
+            Keranjang masih kosong
+          </Text>
+          <Text style={{ fontSize: 13, color: theme.colors.textMuted, textAlign: 'center' }}>
+            Pilih menu dari warung UMKM Purworejo terlebih dahulu untuk melanjutkan checkout.
+          </Text>
+          <Pressable style={[styles.payBtn, { marginTop: 8, paddingHorizontal: 24 }]} onPress={onBack}>
+            <Text style={styles.payBtnText}>Kembali</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
 
   const itemsSubtotalRp = fallbackEntries.reduce(
     (sum, e) => sum + e.item.priceRp * e.qty,
     0,
   );
 
+  const distanceMeters = Math.round(selectedAddress.distanceKm * 1000);
+  const deliveryTooFar = fulfillment === 'DELIVERY' && distanceMeters > 12_000;
+
   const breakdown = calculateOrderBreakdown({
     serviceType: firstMerchant.service,
     fulfillmentType: fulfillment,
     itemsSubtotalRp,
-    distanceMeters: Math.round(selectedAddress.distanceKm * 1000),
+    distanceMeters: Math.min(12_000, distanceMeters),
   });
 
   const voucherDiscount =
     selectedVoucher && itemsSubtotalRp >= selectedVoucher.minOrderRp
-      ? selectedVoucher.discountRp
+      ? selectedVoucher.category === 'Ongkir' && fulfillment === 'SELF_PICKUP'
+        ? 0
+        : selectedVoucher.discountRp
       : 0;
 
   const finalPayableRp = Math.max(0, breakdown.grandTotalRp - voucherDiscount);
@@ -149,12 +192,26 @@ export function CheckoutScreen({
   });
 
   const handlePayPress = () => {
+    if (cartEntries.length === 0) {
+      Alert.alert('Keranjang Kosong', 'Tambahkan minimal 1 menu sebelum checkout.');
+      onBack();
+      return;
+    }
+    if (deliveryTooFar) {
+      Alert.alert(
+        'Jarak Melebihi 12 km',
+        'Alamat antar melebihi batas maksimal 12 km. Pilih alamat lebih dekat atau gunakan mode Ambil Sendiri (Self-Pickup).',
+      );
+      return;
+    }
     const payload = {
       fulfillment,
       paymentMethod,
       totalRp: finalPayableRp,
+      merchantId: firstMerchant.id,
       merchantName: firstMerchant.name,
-      items: fallbackEntries,
+      items: cartEntries,
+      note: note.trim() || undefined,
     };
     if (paymentMethod === 'COD') {
       if (!codCheck.allowed) {
@@ -613,11 +670,17 @@ export function QrisPaymentScreen({
  * ============================================================================ */
 interface TrackingProps {
   orderCode: string;
+  orderStatus?: OrderStatus;
   merchantName: string;
+  driverName?: string;
   fulfillment: FulfillmentType;
   totalRp: number;
+  pickupPin?: string | null;
+  merchantCoord?: LatLng;
+  buyerCoord?: LatLng;
   onBack: () => void;
   onOpenChat: () => void;
+  onCancelOrder?: () => void;
   onOrderCompleted: () => void;
 }
 
@@ -628,18 +691,33 @@ const TIMELINE_STEPS = [
   { key: 'COMPLETED', label: 'Selesai', icon: 'home' as const },
 ];
 
+function statusToStepIndex(status?: OrderStatus): number {
+  if (!status || status === 'PENDING_PAYMENT' || status === 'WAITING_MERCHANT') return 0;
+  if (status === 'MERCHANT_PREPARING' || status === 'READY_FOR_PICKUP' || status === 'SEARCHING_DRIVER' || status === 'NEEDS_ADMIN_DISPATCH') return 1;
+  if (status === 'DRIVER_ASSIGNED' || status === 'DRIVER_AT_PICKUP' || status === 'ON_DELIVERY') return 2;
+  return 3;
+}
+
 export function TrackingScreen({
   orderCode,
+  orderStatus = 'WAITING_MERCHANT',
   merchantName,
+  driverName = 'Menunggu Driver Purworejo',
   fulfillment,
   totalRp,
+  pickupPin,
+  merchantCoord,
+  buyerCoord,
   onBack,
   onOpenChat,
+  onCancelOrder,
   onOrderCompleted,
 }: TrackingProps) {
   const insets = useSafeAreaInsets();
-  const [stepIdx, setStepIdx] = useState(2); // Active: Diantar
-  const [modePreview, setModePreview] = useState<FulfillmentType>(fulfillment);
+  const stepIdx = statusToStepIndex(orderStatus);
+  const canBuyerCancel =
+    orderStatus === 'PENDING_PAYMENT' || orderStatus === 'WAITING_MERCHANT';
+  const pinDigits = (pickupPin && /^\d{4}$/.test(pickupPin) ? pickupPin : '----').split('');
 
   return (
     <View style={styles.root}>
@@ -647,13 +725,15 @@ export function TrackingScreen({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 110 }}
       >
-        {/* Top Interactive Purworejo Vector Map */}
+        {/* Top Interactive Purworejo Leaflet Map */}
         <View style={styles.mapHero}>
           <PurworejoLiveMap
             merchantName={merchantName}
             etaMins={stepIdx >= 3 ? 0 : 9}
             stepIndex={stepIdx}
             distanceKm={1.4}
+            merchantCoord={merchantCoord}
+            buyerCoord={buyerCoord}
           />
           <View style={[styles.mapOverlayHeader, { top: Math.max(insets.top, 12) + 6 }]}>
             <Pressable style={styles.roundBtn} onPress={onBack}>
@@ -684,17 +764,13 @@ export function TrackingScreen({
             </View>
           </View>
 
-          {/* 4-Step Tactile Progress Timeline */}
+          {/* 4-Step Tactile Progress Timeline (Read-Only, Server-Driven) */}
           <View style={styles.timelineRow}>
             {TIMELINE_STEPS.map((st, idx) => {
               const done = idx <= stepIdx;
               const current = idx === stepIdx;
               return (
-                <Pressable
-                  key={st.key}
-                  style={styles.timelineItem}
-                  onPress={() => setStepIdx(idx)}
-                >
+                <View key={st.key} style={styles.timelineItem}>
                   <View
                     style={[
                       styles.timelineCircle,
@@ -716,7 +792,7 @@ export function TrackingScreen({
                   >
                     {st.label}
                   </Text>
-                </Pressable>
+                </View>
               );
             })}
           </View>
@@ -728,10 +804,10 @@ export function TrackingScreen({
             </View>
             <View style={{ flex: 1 }}>
               <View style={styles.driverNameRow}>
-                <Text style={styles.driverName}>Budi Santoso</Text>
+                <Text style={styles.driverName}>{driverName}</Text>
                 <Text style={styles.driverStar}>· ★ 4.9</Text>
               </View>
-              <Text style={styles.driverVehicle}>Honda Beat · AA 4512 CL</Text>
+              <Text style={styles.driverVehicle}>Mitra PuroDriver Purworejo</Text>
             </View>
             <Pressable style={styles.chatCircleBtn} onPress={onOpenChat}>
               <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
@@ -739,45 +815,65 @@ export function TrackingScreen({
             <Pressable
               style={styles.callCircleBtn}
               onPress={() =>
-                Alert.alert('Hubungi Driver', 'Membuka WhatsApp / Telepon Budi Santoso...')
+                Alert.alert('Hubungi Driver', `Membuka WhatsApp / Telepon ${driverName}...`)
               }
             >
               <Ionicons name="call" size={18} color={theme.colors.primaryDark} />
             </Pressable>
           </View>
 
-          {/* Mode Self-Pickup PIN Card — Stitch LiveTracking.html */}
-          <View style={styles.pinCard}>
-            <View style={styles.pinTopRow}>
-              <View style={styles.pinModeBadge}>
-                <Ionicons name="storefront" size={14} color={theme.colors.secondary} />
-                <Text style={styles.pinModeText}>Mode Self-Pickup</Text>
-              </View>
-              <Pressable
-                onPress={() =>
-                  setModePreview((m) => (m === 'DELIVERY' ? 'SELF_PICKUP' : 'DELIVERY'))
-                }
-              >
-                <Text style={styles.pinSwitchHint}>
-                  {modePreview === 'SELF_PICKUP' ? 'Aktif' : 'Lihat PIN'}
-                </Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.pinLabel}>PIN Pengambilan</Text>
-            <View style={styles.pinDigitsRow}>
-              {['4', '8', '2', '9'].map((d, i) => (
-                <View key={i} style={styles.pinDigitBox}>
-                  <Text style={styles.pinDigitText}>{d}</Text>
+          {/* Mode Self-Pickup PIN Card — only for SELF_PICKUP orders */}
+          {fulfillment === 'SELF_PICKUP' && (
+            <View style={styles.pinCard}>
+              <View style={styles.pinTopRow}>
+                <View style={styles.pinModeBadge}>
+                  <Ionicons name="storefront" size={14} color={theme.colors.secondary} />
+                  <Text style={styles.pinModeText}>Mode Self-Pickup</Text>
                 </View>
-              ))}
-            </View>
-            <Text style={styles.pinCaption}>
-              Tunjukkan PIN ini ke kasir {merchantName} saat mengambil pesanan ({formatRp(totalRp)}).
-            </Text>
-          </View>
+                <Text style={styles.pinSwitchHint}>Aktif</Text>
+              </View>
 
-          {/* Demo Action: Complete & Rate */}
+              <Text style={styles.pinLabel}>PIN Pengambilan</Text>
+              <View style={styles.pinDigitsRow}>
+                {pinDigits.map((d, i) => (
+                  <View key={i} style={styles.pinDigitBox}>
+                    <Text style={styles.pinDigitText}>{d}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={styles.pinCaption}>
+                {pickupPin
+                  ? `Tunjukkan PIN ini ke kasir ${merchantName} saat mengambil pesanan (${formatRp(totalRp)}).`
+                  : `PIN 4-digit muncul otomatis setelah ${merchantName} menandai pesanan Siap Diambil.`}
+              </Text>
+            </View>
+          )}
+
+          {canBuyerCancel && onCancelOrder && (
+            <Pressable
+              style={[
+                styles.completeOrderBtn,
+                { backgroundColor: '#FFF1F2', borderWidth: 1.5, borderColor: '#E11D48' },
+              ]}
+              onPress={() =>
+                Alert.alert(
+                  'Batalkan Pesanan?',
+                  'Pesanan hanya bisa dibatalkan sebelum warung menerima pesanan.',
+                  [
+                    { text: 'Tidak', style: 'cancel' },
+                    { text: 'Ya, Batalkan', style: 'destructive', onPress: onCancelOrder },
+                  ],
+                )
+              }
+            >
+              <Ionicons name="close-circle" size={18} color="#E11D48" />
+              <Text style={[styles.completeOrderText, { color: '#E11D48' }]}>
+                Batalkan Pesanan
+              </Text>
+            </Pressable>
+          )}
+
+          {/* Action: Complete & Rate */}
           <Pressable style={styles.completeOrderBtn} onPress={onOrderCompleted}>
             <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
             <Text style={styles.completeOrderText}>Konfirmasi Pesanan Diterima &amp; Beri Rating</Text>

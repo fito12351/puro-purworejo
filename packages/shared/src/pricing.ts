@@ -74,6 +74,13 @@ export function calculateOrderBreakdown(input: OrderPricingInput): OrderPricingB
     throw new Error('PuroKirim wajib menggunakan fulfillment DELIVERY');
   }
 
+  if (
+    input.deliveryFeeOverrideRp !== undefined &&
+    (!Number.isInteger(input.deliveryFeeOverrideRp) || input.deliveryFeeOverrideRp < 0)
+  ) {
+    throw new Error('deliveryFeeOverrideRp wajib integer Rupiah >= 0');
+  }
+
   const deliveryFeeRp = isSelfPickup
     ? 0
     : (input.deliveryFeeOverrideRp ?? calculateDeliveryFeeRp(input.distanceMeters, cfg));
@@ -82,10 +89,9 @@ export function calculateOrderBreakdown(input: OrderPricingInput): OrderPricingB
     ? cfg.buyerFeeSelfPickupRp
     : cfg.buyerFeeDeliveryRp;
 
-  const grandTotalRp = Math.max(
-    0,
-    input.itemsSubtotalRp + deliveryFeeRp + buyerPlatformFeeRp - discountRp,
-  );
+  const grossBeforeDiscountRp = input.itemsSubtotalRp + deliveryFeeRp + buyerPlatformFeeRp;
+  const effectiveDiscountRp = Math.min(discountRp, grossBeforeDiscountRp);
+  const grandTotalRp = grossBeforeDiscountRp - effectiveDiscountRp;
 
   // Komisi UMKM hanya berlaku untuk PuroFood / PuroMart (bukan PuroKirim)
   const merchantCommissionRp =
@@ -101,13 +107,13 @@ export function calculateOrderBreakdown(input: OrderPricingInput): OrderPricingB
     input.serviceType === 'PURO_KIRIM' ? 0 : input.itemsSubtotalRp - merchantCommissionRp;
   const driverNetEarningRp = isSelfPickup ? 0 : deliveryFeeRp - driverCommissionRp;
   const platformNetRevenueRp =
-    merchantCommissionRp + driverCommissionRp + buyerPlatformFeeRp - discountRp;
+    merchantCommissionRp + driverCommissionRp + buyerPlatformFeeRp - effectiveDiscountRp;
 
   return {
     itemsSubtotalRp: input.itemsSubtotalRp,
     deliveryFeeRp,
     buyerPlatformFeeRp,
-    discountRp,
+    discountRp: effectiveDiscountRp,
     grandTotalRp,
     merchantCommissionRp,
     driverCommissionRp,

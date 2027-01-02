@@ -1,24 +1,52 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import {
   AlertTriangle,
   Battery,
   CheckCircle2,
+  ExternalLink,
+  Layers,
   MapPin,
+  Maximize2,
   Navigation,
   Phone,
   RefreshCw,
   Signal,
   UserCheck,
 } from 'lucide-react';
+import { buildGoogleMapsViewUrl } from '@puro/shared';
 import type { DriverMapStatus, LiveDriverPin } from './sandboxAdminData';
+
+const LeafletFleetCanvas = dynamic(() => import('./LeafletFleetCanvas'), {
+  ssr: false,
+  loading: () => (
+    <div
+      style={{
+        height: 420,
+        borderRadius: 14,
+        border: '2px solid #172620',
+        background: '#EAF7F0',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontWeight: 800,
+        color: '#172620',
+        fontSize: 14,
+      }}
+    >
+      Memuat peta jalan Kabupaten Purworejo (OpenStreetMap)...
+    </div>
+  ),
+});
 
 interface Props {
   drivers: LiveDriverPin[];
   onReassignDriver: (driverId: string) => void;
   onResolveIssue: (driverId: string) => void;
   onSimulateMove: () => void;
+  onRefreshLive?: () => void;
 }
 
 export function PurworejoFleetMap({
@@ -26,8 +54,11 @@ export function PurworejoFleetMap({
   onReassignDriver,
   onResolveIssue,
   onSimulateMove,
+  onRefreshLive,
 }: Props) {
   const [filter, setFilter] = useState<'ALL' | DriverMapStatus>('ALL');
+  const [showZones, setShowZones] = useState(true);
+  const [fitTrigger, setFitTrigger] = useState(0);
   const [selectedId, setSelectedId] = useState<string>(
     drivers.find((d) => d.status === 'ISSUE')?.id ?? drivers[0]?.id ?? '',
   );
@@ -75,16 +106,37 @@ export function PurworejoFleetMap({
             ))}
           </div>
 
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => {
-              onSimulateMove();
-              notify('Koordinat GPS driver di-refresh (Simulasi Redis GEO heartbeat).');
-            }}
-          >
-            <RefreshCw size={14} /> Simulasi Update GPS
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost"
+              onClick={() => setShowZones((v) => !v)}
+            >
+              <Layers size={14} /> {showZones ? 'Sembunyikan Zona Wave 1' : 'Tampilkan Zona Wave 1'}
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost"
+              onClick={() => setFitTrigger((c) => c + 1)}
+            >
+              <Maximize2 size={14} /> Fokus Semua Armada
+            </button>
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost"
+              onClick={() => {
+                if (onRefreshLive) {
+                  onRefreshLive();
+                  notify('Sinkronisasi koordinat GPS terbaru dari database Puro...');
+                } else {
+                  onSimulateMove();
+                  notify('Koordinat GPS driver di-refresh.');
+                }
+              }}
+            >
+              <RefreshCw size={14} /> Refresh GPS Live
+            </button>
+          </div>
         </div>
 
         {toast && (
@@ -96,7 +148,7 @@ export function PurworejoFleetMap({
 
       {/* Main Map + Inspector Split */}
       <div className="admin-map-layout">
-        {/* Interactive Purworejo SVG Operations Map */}
+        {/* Live Purworejo Leaflet OpenStreetMap Operations Map */}
         <div className="admin-card" style={{ padding: 14 }}>
           <div
             style={{
@@ -111,7 +163,7 @@ export function PurworejoFleetMap({
             <div>
               <p className="admin-chart-eyebrow">LIVE GPS FLEET MONITOR · KABUPATEN PURWOREJO</p>
               <strong style={{ fontSize: 15, color: '#101828' }}>
-                Peta Lokasi Driver &amp; Deteksi Kendala Lapangan
+                Peta Armada PuroDriver &amp; Batas Zona Wave 1 (OSM + OSRM)
               </strong>
             </div>
             <div className="admin-legend-row" style={{ marginTop: 0 }}>
@@ -122,162 +174,18 @@ export function PurworejoFleetMap({
                 <i style={{ background: '#2563EB' }} /> Mengantar
               </span>
               <span>
-                <i style={{ background: '#168A52' }} /> Online Siaga
+                <i style={{ background: '#1F8A5B' }} /> Online Siaga
               </span>
             </div>
           </div>
 
-          <div className="admin-svg-map-frame">
-            <svg viewBox="0 0 720 380" style={{ width: '100%', height: 'auto', display: 'block' }}>
-              {/* Base Canvas */}
-              <rect x="0" y="0" width="720" height="380" fill="#EFF5F0" />
-
-              {/* Wave 1 Geofence Polygon (Purworejo Kota - Banyuurip - Bayan - Kutoarjo) */}
-              <path
-                d="M 74 140 L 245 102 L 495 82 L 664 114 L 672 288 L 486 334 L 220 318 L 68 286 Z"
-                fill="#DDF3E6"
-                stroke="#168A52"
-                strokeWidth="2"
-                strokeDasharray="7 5"
-                opacity="0.72"
-              />
-
-              {/* Sungai Bogowonto */}
-              <path
-                d="M 412 0 Q 396 112 362 195 T 318 380"
-                stroke="#B6DCFA"
-                strokeWidth="18"
-                fill="none"
-                strokeLinecap="round"
-              />
-
-              {/* Main Purworejo Arterial Roads */}
-              <path d="M 40 218 Q 220 202 390 184 T 690 156" stroke="#FFFFFF" strokeWidth="11" fill="none" />
-              <path d="M 148 80 L 148 340" stroke="#FFFFFF" strokeWidth="9" fill="none" />
-              <path d="M 526 60 L 526 350" stroke="#FFFFFF" strokeWidth="10" fill="none" />
-              <path d="M 300 100 L 300 326" stroke="#FFFFFF" strokeWidth="8" fill="none" />
-              <path d="M 420 278 L 664 278" stroke="#FFFFFF" strokeWidth="8" fill="none" />
-
-              {/* Landmark Blocks */}
-              <rect x="502" y="164" width="68" height="38" rx="8" fill="#BBE7CC" stroke="#168A52" strokeWidth="1" />
-              <text x="536" y="187" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#0F663C">
-                ALUN-ALUN
-              </text>
-
-              <text x="148" y="148" textAnchor="middle" fontSize="10" fontWeight="800" fill="#475467">
-                KUTOARJO
-              </text>
-              <text x="122" y="294" textAnchor="middle" fontSize="9" fontWeight="700" fill="#667085">
-                Stasiun Kutoarjo
-              </text>
-              <text x="300" y="168" textAnchor="middle" fontSize="10" fontWeight="800" fill="#475467">
-                BAYAN
-              </text>
-              <text x="614" y="142" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#475467">
-                Pasar Baledono
-              </text>
-              <text x="486" y="324" textAnchor="middle" fontSize="10" fontWeight="800" fill="#475467">
-                BANYUURIP
-              </text>
-              <text x="598" y="356" textAnchor="middle" fontSize="9" fontWeight="700" fill="#168A52">
-                ZONA AKTIF WAVE 1
-              </text>
-
-              {/* Active Delivery / Issue Route Lines */}
-              {visibleDrivers.map((d) =>
-                d.routeTarget ? (
-                  <g key={`route-${d.id}`}>
-                    <line
-                      x1={d.x}
-                      y1={d.y}
-                      x2={d.routeTarget.x}
-                      y2={d.routeTarget.y}
-                      stroke={d.status === 'ISSUE' ? '#E11D48' : '#2563EB'}
-                      strokeWidth="2.5"
-                      strokeDasharray="5 4"
-                    />
-                    <circle
-                      cx={d.routeTarget.x}
-                      cy={d.routeTarget.y}
-                      r="5"
-                      fill="#101828"
-                      stroke="#FFFFFF"
-                      strokeWidth="2"
-                    />
-                  </g>
-                ) : null,
-              )}
-
-              {/* Driver Markers */}
-              {visibleDrivers.map((d) => {
-                const isSel = selected?.id === d.id;
-                const fill =
-                  d.status === 'ISSUE'
-                    ? '#E11D48'
-                    : d.status === 'ON_DELIVERY'
-                    ? '#2563EB'
-                    : '#168A52';
-                return (
-                  <g
-                    key={d.id}
-                    transform={`translate(${d.x}, ${d.y})`}
-                    onClick={() => setSelectedId(d.id)}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    {d.status === 'ISSUE' && (
-                      <circle cx="0" cy="0" r="22" fill="#E11D48" opacity="0.22" />
-                    )}
-                    {isSel && (
-                      <circle
-                        cx="0"
-                        cy="0"
-                        r="17"
-                        fill="none"
-                        stroke="#101828"
-                        strokeWidth="2.5"
-                      />
-                    )}
-                    <circle
-                      cx="0"
-                      cy="0"
-                      r="11"
-                      fill={fill}
-                      stroke="#FFFFFF"
-                      strokeWidth="2.5"
-                    />
-                    <text
-                      x="0"
-                      y="3.5"
-                      textAnchor="middle"
-                      fontSize="9"
-                      fontWeight="800"
-                      fill="#FFFFFF"
-                    >
-                      {d.status === 'ISSUE' ? '!' : d.id.replace('DRV-', '')}
-                    </text>
-                    <rect
-                      x="-36"
-                      y="-28"
-                      width="72"
-                      height="15"
-                      rx="4"
-                      fill={isSel ? '#101828' : 'rgba(255,255,255,0.92)'}
-                    />
-                    <text
-                      x="0"
-                      y="-17.5"
-                      textAnchor="middle"
-                      fontSize="8.5"
-                      fontWeight="700"
-                      fill={isSel ? '#FFFFFF' : '#101828'}
-                    >
-                      {d.name.split(' ')[0]}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
+          <LeafletFleetCanvas
+            drivers={visibleDrivers}
+            selectedId={selected?.id ?? ''}
+            showZones={showZones}
+            fitTrigger={fitTrigger}
+            onSelectDriver={setSelectedId}
+          />
         </div>
 
         {/* Selected Driver Inspector & Quick Action Panel */}
@@ -292,22 +200,22 @@ export function PurworejoFleetMap({
                       selected.status === 'ISSUE'
                         ? '#FFE4E6'
                         : selected.status === 'ON_DELIVERY'
-                        ? '#EFF6FF'
-                        : '#E8F6EE',
+                          ? '#EFF6FF'
+                          : '#E8F6EE',
                     color:
                       selected.status === 'ISSUE'
                         ? '#BE123C'
                         : selected.status === 'ON_DELIVERY'
-                        ? '#1D4ED8'
-                        : '#0F663C',
+                          ? '#1D4ED8'
+                          : '#0F663C',
                     borderColor: 'transparent',
                   }}
                 >
                   {selected.status === 'ISSUE'
                     ? 'TERKENDALA DI LAPANGAN'
                     : selected.status === 'ON_DELIVERY'
-                    ? 'SEDANG MENGANTAR'
-                    : 'ONLINE SIAGA'}
+                      ? 'SEDANG MENGANTAR'
+                      : 'ONLINE SIAGA'}
                 </span>
                 <h3 style={{ margin: '6px 0 2px', fontSize: 17, color: '#101828' }}>
                   {selected.name}
@@ -396,6 +304,15 @@ export function PurworejoFleetMap({
                   </button>
                 </>
               )}
+              <a
+                href={buildGoogleMapsViewUrl(selected.lat, selected.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="admin-btn admin-btn-yellow"
+                style={{ textDecoration: 'none', justifyContent: 'center' }}
+              >
+                <ExternalLink size={14} /> Buka Posisi di Google Maps
+              </a>
               <button
                 type="button"
                 className="admin-btn admin-btn-ghost"

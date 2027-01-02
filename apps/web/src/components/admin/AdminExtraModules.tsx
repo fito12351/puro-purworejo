@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -277,8 +277,13 @@ export function GeofencingAndTarifModule({
 }) {
   const [draft, setDraft] = useState<SystemConfig>(config);
   const [releaseMode, setReleaseMode] = useState<'MANUAL_SETTLEMENT_BATCH' | 'INSTANT_RELEASE'>(
-    'MANUAL_SETTLEMENT_BATCH',
+    config.settlementReleaseMode ?? 'MANUAL_SETTLEMENT_BATCH',
   );
+
+  useEffect(() => {
+    setDraft(config);
+    setReleaseMode(config.settlementReleaseMode ?? 'MANUAL_SETTLEMENT_BATCH');
+  }, [config]);
 
   const activeCount = districts.filter((d) => d.active).length;
 
@@ -405,7 +410,7 @@ export function GeofencingAndTarifModule({
           type="button"
           className="admin-btn admin-btn-green"
           style={{ width: '100%', padding: '11px 14px', marginTop: 4 }}
-          onClick={() => onSaveConfig(draft)}
+          onClick={() => onSaveConfig({ ...draft, settlementReleaseMode: releaseMode })}
         >
           <CheckCircle2 size={16} /> Simpan Konfigurasi Tarif
         </button>

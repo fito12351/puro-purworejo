@@ -54,6 +54,18 @@ export const CoordinateSchema = z.object({
   lng: z.number().min(-180).max(180),
 });
 
+export const DriverLocationUpdateSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  orderId: z.string().min(1).optional(),
+  driverId: z.string().min(1).optional(),
+});
+
+export const RouteRequestSchema = z.object({
+  pickup: CoordinateSchema,
+  dropoff: CoordinateSchema,
+});
+
 export const PricingQuoteSchema = z.object({
   serviceType: ServiceTypeEnum,
   fulfillmentType: FulfillmentTypeEnum,
@@ -89,7 +101,13 @@ export const CreateOrderSchema = z.object({
 });
 
 export const WithdrawRequestSchema = z.object({
-  amountRp: z.number().int().min(20000),
+  amountRp: z.number().int().positive(),
+});
+
+export const PublicDeleteAccountRequestSchema = z.object({
+  identifier: z.string().trim().min(5).max(160),
+  role: UserRoleEnum.default('BUYER'),
+  reason: z.string().trim().max(500).optional(),
 });
 
 export const CreateSupportTicketSchema = z.object({

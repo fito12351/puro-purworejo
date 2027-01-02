@@ -14,6 +14,7 @@ import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import {
   WEEKLY_DRIVER_INCOME,
   type DriverLedgerEntry,
+  type TripRecord,
 } from '../data/driverData';
 import { driverTheme as t, formatRp } from '../theme';
 
@@ -21,6 +22,11 @@ import { driverTheme as t, formatRp } from '../theme';
  * SCREEN 4: DOMPET DRIVER 3 KARTU TRANSPARAN (Stitch DompetDriver.html)
  * ============================================================================ */
 export function DriverWalletScreen({
+  driverName = 'Mitra PuroDriver',
+  driverVehicle = 'Motor Terdaftar',
+  driverPlate = 'AA',
+  bankSummary = 'Rekening Terdaftar',
+  weeklyEarnRp = 0,
   availableRp,
   pendingRp,
   depositCodRp,
@@ -29,6 +35,11 @@ export function DriverWalletScreen({
   onOpenTopUp,
   onOpenWeeklyDetail,
 }: {
+  driverName?: string;
+  driverVehicle?: string;
+  driverPlate?: string;
+  bankSummary?: string;
+  weeklyEarnRp?: number;
   availableRp: number;
   pendingRp: number;
   depositCodRp: number;
@@ -38,7 +49,7 @@ export function DriverWalletScreen({
   onOpenWeeklyDetail: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const maxRp = Math.max(...WEEKLY_DRIVER_INCOME.map((d) => d.rp));
+  const maxRp = Math.max(1, ...WEEKLY_DRIVER_INCOME.map((d) => d.rp));
 
   return (
     <ScrollView
@@ -48,7 +59,9 @@ export function DriverWalletScreen({
     >
       <View style={[styles.simpleHeader, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
         <Text style={styles.pageTitle}>Dompet PuroDriver</Text>
-        <Text style={styles.pageSub}>Budi Santoso · Honda Beat AA 4512 CL</Text>
+        <Text style={styles.pageSub}>
+          {driverName} · {driverVehicle} {driverPlate}
+        </Text>
       </View>
 
       <View style={styles.padBody}>
@@ -64,7 +77,7 @@ export function DriverWalletScreen({
           <Text style={styles.availAmount}>{formatRp(availableRp)}</Text>
           <View style={styles.bankChip}>
             <Ionicons name="business-outline" size={14} color="#D1FADF" />
-            <Text style={styles.bankChipText}>BRI · **** 4821 · a.n. Budi Santoso</Text>
+            <Text style={styles.bankChipText}>{bankSummary}</Text>
           </View>
           <Pressable style={styles.goldBtn} onPress={onOpenWithdraw}>
             <Text style={styles.goldBtnText}>Tarik Saldo →</Text>
@@ -120,8 +133,8 @@ export function DriverWalletScreen({
         <Pressable style={styles.card} onPress={onOpenWeeklyDetail}>
           <View style={styles.rowBetween}>
             <View>
-              <Text style={styles.mutedSmall}>Pendapatan 7 Hari</Text>
-              <Text style={styles.weekTotal}>Rp762.000</Text>
+              <Text style={styles.mutedSmall}>Pendapatan Tercatat</Text>
+              <Text style={styles.weekTotal}>{formatRp(weeklyEarnRp)}</Text>
             </View>
             <View style={styles.detailLinkPill}>
               <Text style={styles.detailLinkText}>Rincian ↗</Text>
@@ -129,7 +142,7 @@ export function DriverWalletScreen({
           </View>
           <Svg width="100%" height={116} viewBox="0 0 320 116">
             {WEEKLY_DRIVER_INCOME.map((d, i) => {
-              const barH = Math.round((d.rp / maxRp) * 68);
+              const barH = d.rp > 0 ? Math.max(6, Math.round((d.rp / maxRp) * 68)) : 4;
               const x = 14 + i * 44;
               const y = 86 - barH;
               return (
@@ -140,7 +153,7 @@ export function DriverWalletScreen({
                     width="24"
                     height={barH}
                     rx="7"
-                    fill={d.day === 'Jum' ? t.colors.gold : t.colors.emerald}
+                    fill={d.rp > 0 ? t.colors.emerald : t.colors.border}
                   />
                   <SvgText
                     x={x + 12}
@@ -161,6 +174,12 @@ export function DriverWalletScreen({
         {/* Recent Ledger */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Mutasi Terbaru</Text>
+          {ledger.length === 0 && (
+            <Text style={styles.mutedSmall}>
+              Belum ada mutasi saldo. Penghasilan 90% ongkir dan potongan COD akan tercatat otomatis
+              di sini.
+            </Text>
+          )}
           {ledger.map((row) => {
             const neg = row.amountRp < 0;
             return (
@@ -191,10 +210,14 @@ export function DriverWalletScreen({
  * ============================================================================ */
 export function DriverWithdrawScreen({
   availableRp,
+  bankLabel = 'Rekening Terdaftar',
+  bankOwner = 'Mitra PuroDriver',
   onBack,
   onConfirmWithdraw,
 }: {
   availableRp: number;
+  bankLabel?: string;
+  bankOwner?: string;
   onBack: () => void;
   onConfirmWithdraw: (amountRp: number) => void;
 }) {
@@ -267,8 +290,8 @@ export function DriverWithdrawScreen({
           <View style={styles.bankRow}>
             <Ionicons name="business" size={20} color={t.colors.emeraldDark} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.ledgerTitle}>Bank BRI · **** 4821</Text>
-              <Text style={styles.mutedSmall}>a.n. Budi Santoso · Terverifikasi</Text>
+              <Text style={styles.ledgerTitle}>{bankLabel}</Text>
+              <Text style={styles.mutedSmall}>a.n. {bankOwner} · Terverifikasi</Text>
             </View>
           </View>
           <View style={styles.divider} />
@@ -417,9 +440,17 @@ export function TopUpDepositScreen({
 /* ============================================================================
  * SCREEN 15: DETAIL PENDAPATAN 7 HARI (Stitch DetailPendapatan.html)
  * ============================================================================ */
-export function WeeklyEarningsDetailScreen({ onBack }: { onBack: () => void }) {
+export function WeeklyEarningsDetailScreen({
+  trips = [],
+  onBack,
+}: {
+  trips?: TripRecord[];
+  onBack: () => void;
+}) {
   const insets = useSafeAreaInsets();
-  const maxRp = Math.max(...WEEKLY_DRIVER_INCOME.map((d) => d.rp));
+  const totalEarnRp = trips.reduce((s, tr) => s + tr.netEarningRp, 0);
+  const avgRp = trips.length > 0 ? Math.round(totalEarnRp / 7) : 0;
+  const maxRp = Math.max(1, ...WEEKLY_DRIVER_INCOME.map((d) => d.rp));
 
   return (
     <View style={styles.root}>
@@ -433,20 +464,20 @@ export function WeeklyEarningsDetailScreen({ onBack }: { onBack: () => void }) {
 
       <ScrollView contentContainerStyle={styles.padBody} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
-          <Text style={styles.mutedSmall}>Total Bersih (24–30 Des)</Text>
-          <Text style={styles.bigRev}>Rp762.000</Text>
+          <Text style={styles.mutedSmall}>Total Bersih Tercatat</Text>
+          <Text style={styles.bigRev}>{formatRp(totalEarnRp)}</Text>
           <View style={styles.statsBadgeRow}>
             <View style={styles.codStatusPill}>
-              <Text style={styles.codStatusText}>68 Antar</Text>
+              <Text style={styles.codStatusText}>{trips.length} Antar</Text>
             </View>
             <View style={styles.amberPill}>
-              <Text style={styles.amberPillText}>Rata-rata Rp108.857/hr</Text>
+              <Text style={styles.amberPillText}>Rata-rata {formatRp(avgRp)}/hr</Text>
             </View>
           </View>
 
           <Svg width="100%" height={148} viewBox="0 0 320 148">
             {WEEKLY_DRIVER_INCOME.map((d, i) => {
-              const barH = Math.round((d.rp / maxRp) * 84);
+              const barH = d.rp > 0 ? Math.max(6, Math.round((d.rp / maxRp) * 84)) : 4;
               const x = 14 + i * 44;
               const y = 114 - barH;
               return (
@@ -467,7 +498,7 @@ export function WeeklyEarningsDetailScreen({ onBack }: { onBack: () => void }) {
                     width="24"
                     height={barH}
                     rx="7"
-                    fill={d.day === 'Jum' ? t.colors.gold : t.colors.emerald}
+                    fill={d.rp > 0 ? t.colors.emerald : t.colors.border}
                   />
                   <SvgText
                     x={x + 12}
@@ -486,18 +517,27 @@ export function WeeklyEarningsDetailScreen({ onBack }: { onBack: () => void }) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Rincian Per Hari</Text>
-          {[...WEEKLY_DRIVER_INCOME].reverse().map((d) => (
-            <View key={d.day} style={styles.ledgerRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.ledgerTitle}>{d.day} · Purworejo</Text>
-                <Text style={styles.mutedSmall}>{d.note}</Text>
+          <Text style={styles.cardTitle}>Rincian Pengantaran Selesai</Text>
+          {trips.length === 0 ? (
+            <Text style={styles.mutedSmall}>
+              Belum ada pengantaran selesai. Rekap pendapatan akan otomatis muncul di sini setelah
+              Anda menyelesaikan order.
+            </Text>
+          ) : (
+            trips.map((tr) => (
+              <View key={tr.id} style={styles.ledgerRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.ledgerTitle}>{tr.route}</Text>
+                  <Text style={styles.mutedSmall}>
+                    {tr.service} · {tr.timeLabel}
+                  </Text>
+                </View>
+                <Text style={[styles.ledgerAmt, { color: t.colors.emeraldDark }]}>
+                  {formatRp(tr.netEarningRp)}
+                </Text>
               </View>
-              <Text style={[styles.ledgerAmt, { color: t.colors.emeraldDark }]}>
-                {formatRp(d.rp)}
-              </Text>
-            </View>
-          ))}
+            ))
+          )}
         </View>
       </ScrollView>
     </View>

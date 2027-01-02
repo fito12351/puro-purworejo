@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Modal,
   Pressable,
   StyleSheet,
@@ -16,7 +17,11 @@ import { io } from 'socket.io-client';
 import {
   createPuroApiClient,
   type ApiAuthUserDto,
+  type ApiMerchantDto,
+  type ApiProductDto,
   type FulfillmentType,
+  type LatLng,
+  type OrderStatus,
   type PaymentMethod,
 } from '@puro/shared';
 import {
@@ -26,10 +31,10 @@ import {
   SoftyScreenTransition,
 } from './components/SoftyMotion';
 import {
+  DEFAULT_MENU_IMAGE_URL,
+  DEFAULT_MERCHANT_AVATAR_URL,
+  DEFAULT_MERCHANT_COVER_URL,
   INITIAL_NOTIFICATIONS,
-  INITIAL_ORDER_HISTORY,
-  MERCHANTS,
-  MENU_ITEMS,
   PROMO_VOUCHERS,
   SAVED_ADDRESSES,
   type BuyerNotification,
@@ -94,11 +99,58 @@ type Route =
   | 'PERM_GPS'
   | 'PERM_NOTIF';
 
-const DEFAULT_MERCHANT = MERCHANTS[0]!;
-const DEFAULT_ITEM_0 = MENU_ITEMS[0]!;
-const DEFAULT_ITEM_1 = MENU_ITEMS[1]!;
-
 const BUYER_TOKEN_KEY = 'puro_buyer_jwt_token';
+
+function mapApiMerchantToStore(m: ApiMerchantDto): MerchantStore {
+  const cat: MerchantStore['category'] =
+    m.category === 'Sembako' || m.service === 'PURO_MART'
+      ? 'Sembako'
+      : m.category === 'Oleh-Oleh'
+        ? 'Oleh-Oleh'
+        : m.category === 'Minuman'
+          ? 'Minuman'
+          : 'Kuliner';
+  return {
+    id: m.id,
+    name: m.name,
+    tagline: m.tagline || 'Mitra UMKM Lokal Purworejo',
+    service: m.service,
+    category: cat,
+    address: m.address,
+    district: m.district,
+    lat: m.lat,
+    lng: m.lng,
+    distanceKm: 1.5,
+    etaMins: 15,
+    etaRange: '15–20 mnt',
+    deliveryFeePreviewRp: 4000,
+    rating: m.rating || 5.0,
+    reviewCount: m.reviewCount || 0,
+    ratingBreakdown: { star5: m.reviewCount || 0, star4: 0, star3: 0 },
+    selfPickup: m.selfPickup,
+    openHours: m.openHours || '08:00 - 21:00',
+    coverUrl: DEFAULT_MERCHANT_COVER_URL,
+    avatarUrl: DEFAULT_MERCHANT_AVATAR_URL,
+    tintBg: cat === 'Sembako' ? '#F3ECFC' : '#E8F6EE',
+    promoLabel: 'Harga Warung Asli',
+  };
+}
+
+function mapApiProductToMenuItem(p: ApiProductDto): MenuItem {
+  return {
+    id: p.id,
+    merchantId: p.merchantId,
+    name: p.name,
+    description: p.description || 'Produk UMKM lokal Kabupaten Purworejo',
+    priceRp: p.priceRp,
+    unitLabel: '1 porsi',
+    etaMins: 12,
+    category: p.category || 'Menu Utama',
+    imageUrl: p.imageUrl || DEFAULT_MENU_IMAGE_URL,
+    tintBg: '#E8F6EE',
+    halal: true,
+  };
+}
 
 function BuyerAppShell() {
   const insets = useSafeAreaInsets();
@@ -138,46 +190,120 @@ function BuyerAppShell() {
       .finally(() => setAuthReady(true));
   }, [api]);
 
+  const refreshOrders = useCallback(async () => {
+    try {
+      const liveOrders = await api.getOrders();
+      setHistory(
+        liveOrders.map((o) => ({
+          id: o.id,
+          code: o.code,
+          dateLabel: new Date(o.createdAt).toLocaleDateString('id-ID'),
+          merchantId: o.merchantId ?? '',
+          merchantName: o.merchantName,
+          driverName: o.driverName ?? 'Menunggu Driver',
+          itemsSummary: o.itemsSummary,
+          totalRp: o.breakdown.grandTotalRp,
+          status: o.status === 'COMPLETED' ? 'COMPLETED' : 'ACTIVE',
+          rated: false,
+          imageUrl: DEFAULT_MERCHANT_COVER_URL,
+        })),
+      );
+      const ongoing = liveOrders.find(
+        (o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED',
+      );
+      if (ongoing) {
+        setActiveOrder({
+          id: ongoing.id,
+          code: ongoing.code,
+          status: ongoing.status,
+          fulfillment: ongoing.fulfillmentType,
+          paymentMethod: ongoing.paymentMethod,
+          totalRp: ongoing.breakdown.grandTotalRp,
+          merchantName: ongoing.merchantName,
+          driverName: ongoing.driverName,
+          pickupPin: ongoing.pickupPin,
+          merchantCoord:
+            ongoing.pickupLat != null && ongoing.pickupLng != null
+              ? { lat: ongoing.pickupLat, lng: ongoing.pickupLng }
+              : undefined,
+          buyerCoord:
+            ongoing.dropoffLat != null && ongoing.dropoffLng != null
+              ? { lat: ongoing.dropoffLat, lng: ongoing.dropoffLng }
+              : undefined,
+          itemsSummary: ongoing.itemsSummary,
+        });
+      } else {
+        setActiveOrder(null);
+      }
+    } catch {
+      // Transient error
+    }
+  }, [api]);
+
   useEffect(() => {
     if (!currentUser) return;
-    void api
-      .getOrders()
-      .then((liveOrders) => {
-        if (liveOrders.length > 0) {
-          setHistory(
-            liveOrders.map((o) => ({
-              id: o.id,
-              code: o.code,
-              dateLabel: new Date(o.createdAt).toLocaleDateString('id-ID'),
-              merchantId: o.merchantId ?? DEFAULT_MERCHANT.id,
-              merchantName: o.merchantName,
-              driverName: o.driverName ?? 'Menunggu Driver',
-              itemsSummary: o.itemsSummary,
-              totalRp: o.breakdown.grandTotalRp,
-              status: o.status === 'COMPLETED' ? 'COMPLETED' : 'ACTIVE',
-              rated: false,
-              imageUrl: DEFAULT_MERCHANT.coverUrl,
-            })),
-          );
-        }
-      })
-      .catch(() => {});
+    void refreshOrders();
 
     if (apiUrl.includes('.vercel.app')) {
       const pollId = setInterval(() => {
-        void api.getOrders().catch(() => {});
+        void refreshOrders();
       }, 15_000);
       return () => clearInterval(pollId);
     }
 
-    const socket = io(apiUrl, { transports: ['websocket', 'polling'] });
+    const socket = io(apiUrl, {
+      transports: ['websocket', 'polling'],
+      auth: { token: tokenRef.current ?? '' },
+    });
     socket.on('order:status:changed', () => {
-      void api.getOrders().catch(() => {});
+      void refreshOrders();
     });
     return () => {
       socket.disconnect();
     };
-  }, [currentUser, api, apiUrl]);
+  }, [currentUser, apiUrl, refreshOrders]);
+
+  const handleCheckGeofence = useCallback(
+    (lat: number, lng: number) => api.checkGeofence(lat, lng),
+    [api],
+  );
+
+  const handleGetRoute = useCallback(
+    (pickup: { lat: number; lng: number }, dropoff: { lat: number; lng: number }) =>
+      api.getRoutePolyline(pickup, dropoff),
+    [api],
+  );
+
+  const clearBuyerSession = useCallback(async () => {
+    tokenRef.current = null;
+    await AsyncStorage.removeItem(BUYER_TOKEN_KEY).catch(() => {});
+    setCurrentUser(null);
+    setCart({});
+    setHistory([]);
+    setActiveOrder(null);
+    setPendingQris(null);
+    setAuthError(null);
+    setRoute('LOGIN');
+  }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (route === 'HOME' || route === 'LOGIN' || route === 'ONBOARDING') {
+        return false;
+      }
+      if (route === 'ORDERS' || route === 'SUPPORT' || route === 'PROFILE') {
+        setRoute('HOME');
+        return true;
+      }
+      if (route === 'REGISTER') {
+        setRoute('LOGIN');
+        return true;
+      }
+      setRoute(returnRoute === route ? 'HOME' : returnRoute);
+      return true;
+    });
+    return () => sub.remove();
+  }, [route, returnRoute]);
 
   const handleBuyerLogin = async (email: string, password: string) => {
     setAuthLoading(true);
@@ -205,7 +331,13 @@ function BuyerAppShell() {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const session = await api.register({ ...payload, role: 'BUYER' });
+      const session = await api.register({
+        fullName: payload.fullName,
+        email: payload.email,
+        password: payload.password,
+        ...(payload.phone ? { phone: payload.phone } : {}),
+        role: 'BUYER',
+      });
       tokenRef.current = session.accessToken;
       await AsyncStorage.setItem(BUYER_TOKEN_KEY, session.accessToken);
       setCurrentUser(session.user);
@@ -223,48 +355,98 @@ function BuyerAppShell() {
   const [selectedAddress, setSelectedAddress] = useState<SavedAddress>(SAVED_ADDRESSES[0]!);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
 
-  const [selectedMerchant, setSelectedMerchant] = useState<MerchantStore>(DEFAULT_MERCHANT);
+  const [merchants, setMerchants] = useState<MerchantStore[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [selectedMerchant, setSelectedMerchant] = useState<MerchantStore | null>(null);
   const [selectedVoucher, setSelectedVoucher] = useState<PromoVoucher | null>(
     PROMO_VOUCHERS[0] ?? null,
   );
   const [waVerified, setWaVerified] = useState(true);
 
   const [notifications, setNotifications] = useState<BuyerNotification[]>(INITIAL_NOTIFICATIONS);
-  const [history, setHistory] = useState<OrderHistoryEntry[]>(INITIAL_ORDER_HISTORY);
+  const [history, setHistory] = useState<OrderHistoryEntry[]>([]);
 
-  const [cart, setCart] = useState<Record<string, number>>({
-    'item-1': 1,
-    'item-2': 1,
-  });
+  const [cart, setCart] = useState<Record<string, number>>({});
 
   const [pendingQris, setPendingQris] = useState<{
-    fulfillment: FulfillmentType;
-    paymentMethod: PaymentMethod;
-    totalRp: number;
-    merchantName: string;
-    items: Array<{ item: MenuItem; qty: number }>;
-  } | null>(null);
-
-  const [activeOrder, setActiveOrder] = useState<{
-    code: string;
+    orderId: string;
+    orderCode: string;
     fulfillment: FulfillmentType;
     paymentMethod: PaymentMethod;
     totalRp: number;
     merchantName: string;
     itemsSummary: string;
-  }>({
-    code: 'PURO-0048',
-    fulfillment: 'DELIVERY',
-    paymentMethod: 'MIDTRANS_QRIS',
-    totalRp: 32000,
-    merchantName: DEFAULT_MERCHANT.name,
-    itemsSummary: `${DEFAULT_ITEM_0.name}, ${DEFAULT_ITEM_1.name}`,
-  });
+  } | null>(null);
+
+  const [activeOrder, setActiveOrder] = useState<{
+    id?: string;
+    code: string;
+    status: OrderStatus;
+    fulfillment: FulfillmentType;
+    paymentMethod: PaymentMethod;
+    totalRp: number;
+    merchantName: string;
+    driverName?: string;
+    pickupPin?: string | null;
+    merchantCoord?: LatLng;
+    buyerCoord?: LatLng;
+    itemsSummary: string;
+  } | null>(null);
+
+  const loadLiveCatalog = useCallback(async () => {
+    try {
+      const home = await api.getHome();
+      const mapped = home.merchants.map((m) => mapApiMerchantToStore(m));
+      setMerchants(mapped);
+      if (mapped.length > 0) {
+        setSelectedMerchant((cur) => (cur ? mapped.find((m) => m.id === cur.id) ?? mapped[0]! : mapped[0]!));
+        const detail = await api.getMerchantDetail(mapped[0]!.id);
+        setMenuItems(detail.products.map((p) => mapApiProductToMenuItem(p)));
+      } else {
+        setSelectedMerchant(null);
+        setMenuItems([]);
+      }
+    } catch {
+      // Keep current state if offline
+    }
+  }, [api]);
+
+  const loadMerchantProducts = useCallback(
+    async (merchant: MerchantStore) => {
+      setSelectedMerchant(merchant);
+      try {
+        const detail = await api.getMerchantDetail(merchant.id);
+        const mapped = detail.products.map((p) => mapApiProductToMenuItem(p));
+        setMenuItems((prev) => [
+          ...prev.filter((i) => i.merchantId !== merchant.id),
+          ...mapped,
+        ]);
+      } catch {
+        // Keep cached products
+      }
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void loadLiveCatalog();
+  }, [currentUser, loadLiveCatalog]);
 
   const unreadNotif = notifications.filter((n) => n.unread).length;
 
   const addItem = (item: MenuItem) => {
-    setCart((prev) => ({ ...prev, [item.id]: (prev[item.id] ?? 0) + 1 }));
+    setCart((prev) => {
+      const existingIds = Object.keys(prev).filter((k) => (prev[k] ?? 0) > 0);
+      if (existingIds.length > 0) {
+        const existingItem = menuItems.find((m) => m.id === existingIds[0]);
+        if (existingItem && existingItem.merchantId !== item.merchantId) {
+          // Single-merchant cart enforcement: start fresh cart for new store
+          return { [item.id]: 1 };
+        }
+      }
+      return { ...prev, [item.id]: (prev[item.id] ?? 0) + 1 };
+    });
   };
 
   const removeItem = (itemId: string) => {
@@ -280,48 +462,144 @@ function BuyerAppShell() {
   };
 
   const totalCartItems = Object.values(cart).reduce((a, b) => a + b, 0);
-  const totalCartRp = MENU_ITEMS.reduce(
+  const totalCartRp = menuItems.reduce(
     (sum, i) => sum + (cart[i.id] ?? 0) * i.priceRp,
     0,
   );
 
-  const finalizeOrder = (payload: {
-    fulfillment: FulfillmentType;
-    paymentMethod: PaymentMethod;
-    totalRp: number;
-    merchantName: string;
-    items: Array<{ item: MenuItem; qty: number }>;
-  }) => {
-    const code = `PURO-${Math.floor(1050 + Math.random() * 8900)}`;
-    setActiveOrder({
-      code,
-      fulfillment: payload.fulfillment,
-      paymentMethod: payload.paymentMethod,
-      totalRp: payload.totalRp,
-      merchantName: payload.merchantName,
-      itemsSummary: payload.items.map((x) => `${x.qty}× ${x.item.name}`).join(', '),
-    });
-    void api
-      .createOrder(
+  const createRealOrderAndRoute = async (
+    payload: {
+      fulfillment: FulfillmentType;
+      paymentMethod: PaymentMethod;
+      totalRp: number;
+      merchantId: string;
+      merchantName: string;
+      items: Array<{ item: MenuItem; qty: number }>;
+      note?: string;
+    },
+    openQrisSandbox: boolean,
+  ) => {
+    const merchant = merchants.find((m) => m.id === payload.merchantId) ?? selectedMerchant;
+    if (!merchant) {
+      Alert.alert('Toko Tidak Ditemukan', 'Pilih warung UMKM yang aktif terlebih dahulu.');
+      return;
+    }
+    const pickupCoord: LatLng = {
+      lat: merchant.lat ?? -7.7139,
+      lng: merchant.lng ?? 110.0085,
+    };
+    const dropoffCoord: LatLng = {
+      lat: selectedAddress.lat ?? -7.7165,
+      lng: selectedAddress.lng ?? 110.0068,
+    };
+    const itemsSummary = payload.items.map((x) => `${x.qty}× ${x.item.name}`).join(', ');
+    try {
+      const created = await api.createOrder(
         {
-          serviceType: selectedMerchant.service,
+          serviceType: merchant.service,
           fulfillmentType: payload.fulfillment,
           paymentMethod: payload.paymentMethod,
-          merchantId: selectedMerchant.id,
-          items: payload.items.map((x) => ({ productId: x.item.id, quantity: x.qty })),
+          merchantId: merchant.id,
+          items: payload.items.map((x) => ({
+            productId: x.item.id,
+            quantity: x.qty,
+            notes: payload.note,
+          })),
+          pickupAddress: merchant.address,
           dropoffAddress: selectedAddress.address,
+          pickup: pickupCoord,
+          dropoff: payload.fulfillment === 'DELIVERY' ? dropoffCoord : undefined,
         },
-        `buyer-${code}`,
-      )
-      .then((res) => {
-        setActiveOrder((prev) => ({ ...prev, code: res.code }));
-      })
-      .catch((err: Error) => {
-        Alert.alert('Info Server Puro', `Order gagal dikirim ke server: ${err.message}`);
+        `buyer-${Date.now()}`,
+      );
+      setCart({});
+      setActiveOrder({
+        id: created.id,
+        code: created.code,
+        status: created.status,
+        fulfillment: created.fulfillmentType,
+        paymentMethod: created.paymentMethod,
+        totalRp: created.breakdown.grandTotalRp,
+        merchantName: created.merchantName,
+        driverName: created.driverName,
+        pickupPin: created.pickupPin,
+        merchantCoord: pickupCoord,
+        buyerCoord: dropoffCoord,
+        itemsSummary: created.itemsSummary || itemsSummary,
       });
-    setCart({});
-    setRoute('TRACKING');
+      void refreshOrders();
+      if (openQrisSandbox) {
+        setPendingQris({
+          orderId: created.id,
+          orderCode: created.code,
+          fulfillment: created.fulfillmentType,
+          paymentMethod: created.paymentMethod,
+          totalRp: created.breakdown.grandTotalRp,
+          merchantName: created.merchantName,
+          itemsSummary: created.itemsSummary || itemsSummary,
+        });
+        setRoute('QRIS');
+      } else {
+        setRoute('TRACKING');
+      }
+    } catch (err) {
+      Alert.alert('Gagal Membuat Pesanan', (err as Error).message || 'Periksa alamat atau stok menu.');
+    }
   };
+
+  const fetchActiveOrderChat = useCallback(async () => {
+    if (!activeOrder?.id) return [];
+    const msgs = await api.getOrderChat(activeOrder.id);
+    return msgs.map((m) => ({
+      id: m.id,
+      sender: (m.senderRole === 'BUYER' ? 'USER' : 'AGENT') as 'USER' | 'AGENT',
+      text: m.body,
+      time: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      read: true,
+    }));
+  }, [api, activeOrder?.id]);
+
+  const sendActiveOrderChat = useCallback(
+    async (text: string) => {
+      if (!activeOrder?.id) return;
+      await api.sendOrderChat(activeOrder.id, { body: text, senderRole: 'BUYER' });
+    },
+    [api, activeOrder?.id],
+  );
+
+  const fetchBuyerCsMessages = useCallback(async () => {
+    const tickets = await api.getSupportTickets();
+    const latest = tickets[0];
+    if (!latest) return null;
+    return {
+      ticketCode: latest.code,
+      messages: latest.messages.map((m) => ({
+        id: m.id,
+        sender: (m.from === 'USER' ? 'USER' : 'AGENT') as 'USER' | 'AGENT',
+        text: m.text,
+        time: m.time,
+      })),
+    };
+  }, [api]);
+
+  const sendBuyerCsMessage = useCallback(
+    async (text: string) => {
+      const tickets = await api.getSupportTickets();
+      const latest = tickets[0];
+      if (latest) {
+        await api.sendSupportMessage(latest.id, text, 'USER');
+      } else {
+        await api.createSupportTicket({
+          orderId: activeOrder?.id,
+          category: 'ORDER_ISSUE',
+          priority: 'NORMAL',
+          subject: 'Bantuan Live Chat Pembeli',
+          description: text.length >= 10 ? text : `${text} (via Live Chat CS)`,
+        });
+      }
+    },
+    [api, activeOrder?.id],
+  );
 
   if (!authReady) {
     return (
@@ -335,7 +613,8 @@ function BuyerAppShell() {
   }
 
   const showBottomTabs =
-    route === 'HOME' || route === 'ORDERS' || route === 'SUPPORT' || route === 'PROFILE';
+    Boolean(currentUser) &&
+    (route === 'HOME' || route === 'ORDERS' || route === 'SUPPORT' || route === 'PROFILE');
 
   const statusBarStyle = route === 'HOME' || route === 'PROFILE' ? 'light' : 'dark';
 
@@ -347,6 +626,7 @@ function BuyerAppShell() {
       {/* 1. BERANDA */}
       {route === 'HOME' && (
         <HomeScreen
+          merchants={merchants}
           selectedAddress={selectedAddress}
           unreadNotifications={unreadNotif}
           cartCount={totalCartItems}
@@ -360,29 +640,36 @@ function BuyerAppShell() {
             setRoute('SEARCH');
           }}
           onSelectMerchant={(m) => {
-            setSelectedMerchant(m);
+            void loadMerchantProducts(m);
             setRoute('MERCHANT');
           }}
           onOpenPuroKirim={() => setRoute('PURO_KIRIM')}
+          onOpenVoucher={() => {
+            setReturnRoute('HOME');
+            setRoute('VOUCHER');
+          }}
         />
       )}
 
       {/* 14. PENCARIAN & DAFTAR TOKO */}
       {route === 'SEARCH' && (
         <SearchStoresScreen
+          merchants={merchants}
+          menuItems={menuItems}
           initialCategory={searchInitCat}
           onBack={() => setRoute('HOME')}
           onSelectMerchant={(m) => {
-            setSelectedMerchant(m);
+            void loadMerchantProducts(m);
             setRoute('MERCHANT');
           }}
         />
       )}
 
       {/* 2. DETAIL TOKO & KATALOG MENU */}
-      {route === 'MERCHANT' && (
+      {route === 'MERCHANT' && selectedMerchant && (
         <MerchantDetailScreen
           merchant={selectedMerchant}
+          menuItems={menuItems}
           cart={cart}
           onAddItem={addItem}
           onRemoveItem={removeItem}
@@ -394,6 +681,8 @@ function BuyerAppShell() {
       {/* 3. CHECKOUT PESANAN */}
       {route === 'CHECKOUT' && (
         <CheckoutScreen
+          merchants={merchants}
+          menuItems={menuItems}
           cart={cart}
           selectedAddress={selectedAddress}
           selectedVoucher={selectedVoucher}
@@ -410,54 +699,66 @@ function BuyerAppShell() {
             setRoute('WA_VERIFY');
           }}
           onBack={() => setRoute('MERCHANT')}
-          onProceedQris={(payload) => {
-            setPendingQris(payload);
-            setRoute('QRIS');
-          }}
-          onPlaceOrderDirectly={finalizeOrder}
+          onProceedQris={(payload) => void createRealOrderAndRoute(payload, true)}
+          onPlaceOrderDirectly={(payload) => void createRealOrderAndRoute(payload, false)}
         />
       )}
 
-      {/* 9. PEMBAYARAN MIDTRANS QRIS */}
+      {/* 9. PEMBAYARAN MIDTRANS QRIS (SANDBOX PAY) */}
       {route === 'QRIS' && pendingQris && (
         <QrisPaymentScreen
           amountRp={pendingQris.totalRp}
           merchantName={pendingQris.merchantName}
           onBack={() => setRoute('CHECKOUT')}
           onPaymentConfirmed={() => {
-            const payload = pendingQris;
-            setPendingQris(null);
-            finalizeOrder(payload);
+            const target = pendingQris;
+            void api
+              .simulateMidtransSandboxPay(target.orderId)
+              .then((res) => {
+                setPendingQris(null);
+                setActiveOrder((prev) => (prev ? { ...prev, status: res.orderStatus } : prev));
+                void refreshOrders();
+                setRoute('TRACKING');
+              })
+              .catch((err: Error) => {
+                Alert.alert('Konfirmasi Pembayaran Sandbox Gagal', err.message || 'Coba lagi.');
+              });
           }}
         />
       )}
 
       {/* 4. LIVE ORDER TRACKING */}
-      {route === 'TRACKING' && (
+      {route === 'TRACKING' && activeOrder && (
         <TrackingScreen
           orderCode={activeOrder.code}
+          orderStatus={activeOrder.status}
           merchantName={activeOrder.merchantName}
+          driverName={activeOrder.driverName}
           fulfillment={activeOrder.fulfillment}
           totalRp={activeOrder.totalRp}
+          pickupPin={activeOrder.pickupPin}
+          merchantCoord={activeOrder.merchantCoord}
+          buyerCoord={activeOrder.buyerCoord}
           onBack={() => setRoute('ORDERS')}
           onOpenChat={() => setRoute('DRIVER_CHAT')}
+          onCancelOrder={
+            activeOrder.id
+              ? () => {
+                  void api
+                    .cancelOrder(activeOrder.id!)
+                    .then(() => {
+                      void refreshOrders();
+                      Alert.alert('Pesanan Dibatalkan', `Order ${activeOrder.code} berhasil dibatalkan.`);
+                      setRoute('ORDERS');
+                    })
+                    .catch((err: Error) => {
+                      Alert.alert('Tidak Dapat Dibatalkan', err.message || 'Pesanan sudah diproses warung.');
+                    });
+                }
+              : undefined
+          }
           onOrderCompleted={() => {
-            setHistory((prev) => [
-              {
-                id: `hist-${Date.now()}`,
-                code: activeOrder.code,
-                dateLabel: 'Baru saja',
-                merchantId: selectedMerchant.id,
-                merchantName: activeOrder.merchantName,
-                driverName: 'Budi Santoso',
-                itemsSummary: activeOrder.itemsSummary,
-                totalRp: activeOrder.totalRp,
-                status: 'COMPLETED',
-                rated: false,
-                imageUrl: selectedMerchant.coverUrl,
-              },
-              ...prev,
-            ]);
+            void refreshOrders();
             setRoute('ORDERS');
           }}
         />
@@ -468,11 +769,17 @@ function BuyerAppShell() {
         <OrdersHistoryScreen
           activeOrder={activeOrder}
           history={history}
-          onOpenTracking={() => setRoute('TRACKING')}
+          onOpenTracking={() => {
+            if (activeOrder) setRoute('TRACKING');
+          }}
           onReorder={(merchantId) => {
-            const found = MERCHANTS.find((m) => m.id === merchantId) ?? DEFAULT_MERCHANT;
-            setSelectedMerchant(found);
-            setRoute('MERCHANT');
+            const found = merchants.find((m) => m.id === merchantId);
+            if (found) {
+              void loadMerchantProducts(found);
+              setRoute('MERCHANT');
+            } else {
+              setRoute('SEARCH');
+            }
           }}
           onSubmitRating={(orderId, mStars, dStars) => {
             setHistory((prev) =>
@@ -490,25 +797,63 @@ function BuyerAppShell() {
       {route === 'PURO_KIRIM' && (
         <PuroKirimScreen
           onBack={() => setRoute('HOME')}
+          onCheckGeofence={handleCheckGeofence}
+          onGetRoute={handleGetRoute}
           onCreateParcelOrder={(summary) => {
-            setActiveOrder({
-              code: `PKR-${Math.floor(1000 + Math.random() * 8900)}`,
-              fulfillment: 'DELIVERY',
-              paymentMethod: 'MIDTRANS_QRIS',
-              totalRp: summary.totalRp,
-              merchantName: `PuroKirim · ${summary.pkgType}`,
-              itemsSummary: `${summary.pickup} → ${summary.dropoff}`,
-            });
-            setRoute('TRACKING');
+            void api
+              .createOrder(
+                {
+                  serviceType: 'PURO_KIRIM',
+                  fulfillmentType: 'DELIVERY',
+                  paymentMethod: 'MIDTRANS_QRIS',
+                  pickupAddress: summary.pickup,
+                  dropoffAddress: summary.dropoff,
+                  pickup: summary.pickupCoord,
+                  dropoff: summary.dropoffCoord,
+                  packageDescription: summary.pkgType,
+                },
+                `purokirim-${Date.now()}`,
+              )
+              .then((created) => {
+                setActiveOrder({
+                  id: created.id,
+                  code: created.code,
+                  status: created.status,
+                  fulfillment: 'DELIVERY',
+                  paymentMethod: created.paymentMethod,
+                  totalRp: created.breakdown.grandTotalRp,
+                  merchantName: `PuroKirim · ${summary.pkgType}`,
+                  merchantCoord: summary.pickupCoord,
+                  buyerCoord: summary.dropoffCoord,
+                  itemsSummary: `${summary.pickup} → ${summary.dropoff}`,
+                });
+                setPendingQris({
+                  orderId: created.id,
+                  orderCode: created.code,
+                  fulfillment: 'DELIVERY',
+                  paymentMethod: created.paymentMethod,
+                  totalRp: created.breakdown.grandTotalRp,
+                  merchantName: `PuroKirim · ${summary.pkgType}`,
+                  itemsSummary: `${summary.pickup} → ${summary.dropoff}`,
+                });
+                void refreshOrders();
+                setRoute('QRIS');
+              })
+              .catch((err: Error) => {
+                Alert.alert('Gagal Membuat Order PuroKirim', err.message || 'Periksa titik jemput/tujuan.');
+              });
           }}
         />
       )}
 
       {/* 10. IN-APP CHAT DRIVER */}
-      {route === 'DRIVER_CHAT' && (
+      {route === 'DRIVER_CHAT' && activeOrder && (
         <InAppChatScreen
           orderCode={activeOrder.code}
+          driverName={activeOrder.driverName}
           onBack={() => setRoute('TRACKING')}
+          onFetchMessages={fetchActiveOrderChat}
+          onSendMessage={sendActiveOrderChat}
         />
       )}
 
@@ -519,12 +864,18 @@ function BuyerAppShell() {
 
       {/* 18. LIVE CHAT CS IN-APP */}
       {route === 'LIVE_CHAT_CS' && (
-        <LiveChatCsScreen onBack={() => setRoute('SUPPORT')} />
+        <LiveChatCsScreen
+          onBack={() => setRoute('SUPPORT')}
+          onFetchCsMessages={fetchBuyerCsMessages}
+          onSendCsMessage={sendBuyerCsMessage}
+        />
       )}
 
       {/* 12. PROFIL & ALAMAT */}
       {route === 'PROFILE' && (
         <ProfileScreen
+          userName={currentUser?.fullName}
+          userPhone={currentUser?.phone}
           addresses={addresses}
           selectedAddressId={selectedAddress.id}
           waVerified={waVerified}
@@ -539,10 +890,12 @@ function BuyerAppShell() {
           }}
           onOpenSupport={() => setRoute('SUPPORT')}
           onOpenLegal={(t) => {
+            setReturnRoute('PROFILE');
             setLegalTab(t);
             setRoute('LEGAL');
           }}
           onOpenDeleteAccount={() => {
+            setReturnRoute('PROFILE');
             setLegalTab('DELETE');
             setRoute('LEGAL');
           }}
@@ -551,7 +904,7 @@ function BuyerAppShell() {
             setRoute('WA_VERIFY');
           }}
           onOpenOnboardingDemo={() => setRoute('ONBOARDING')}
-          onLogout={() => setRoute('LOGIN')}
+          onLogout={() => void clearBuyerSession()}
         />
       )}
 
@@ -571,6 +924,7 @@ function BuyerAppShell() {
       {route === 'ADD_ADDRESS' && (
         <AddAddressScreen
           onBack={() => setRoute(returnRoute)}
+          onCheckGeofence={handleCheckGeofence}
           onSaveAddress={(addr) => {
             setAddresses((prev) => [addr, ...prev]);
             setSelectedAddress(addr);
@@ -602,16 +956,23 @@ function BuyerAppShell() {
       {route === 'LEGAL' && (
         <LegalAccountScreen
           initialTab={legalTab}
-          onBack={() => setRoute('PROFILE')}
-          onAccountDeleted={() => setRoute('LOGIN')}
+          onBack={() => setRoute(currentUser ? returnRoute : 'REGISTER')}
+          onAccountDeleted={() => {
+            void api
+              .deleteMyAccount()
+              .then(() => clearBuyerSession())
+              .catch((err: Error) => {
+                Alert.alert('Gagal Menghapus Akun', err.message || 'Pastikan tidak ada order aktif.');
+              });
+          }}
         />
       )}
 
       {/* 5, 6, 7, 20, 21, 22 — ONBOARDING, AUTH & PERMISSIONS */}
       {route === 'ONBOARDING' && (
         <OnboardingScreen
-          onFinish={() => setRoute('LOGIN')}
-          onSkip={() => setRoute('HOME')}
+          onFinish={() => setRoute(currentUser ? 'HOME' : 'LOGIN')}
+          onSkip={() => setRoute(currentUser ? 'HOME' : 'LOGIN')}
         />
       )}
 
@@ -637,6 +998,7 @@ function BuyerAppShell() {
           loading={authLoading}
           error={authError}
           onOpenLegal={() => {
+            setReturnRoute('REGISTER');
             setLegalTab('TERMS');
             setRoute('LEGAL');
           }}

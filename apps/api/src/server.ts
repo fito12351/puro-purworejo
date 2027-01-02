@@ -7,7 +7,10 @@ import {
   canUseCod,
   CreateOrderSchema,
   CreateSupportTicketSchema,
+  DriverLocationUpdateSchema,
+  fetchOsrmRoute,
   PricingQuoteSchema,
+  RouteRequestSchema,
   type SystemConfig,
   WithdrawRequestSchema,
 } from '@puro/shared';
@@ -105,6 +108,21 @@ export function buildServer(customStore?: PuroStore) {
         zoneName: matchedZone?.name ?? (inPurworejo ? 'Kabupaten Purworejo' : 'Di luar Purworejo'),
       },
     };
+  });
+
+  app.post('/v1/maps/route', async (request, reply) => {
+    const parsed = RouteRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
+    const route = await fetchOsrmRoute(parsed.data.pickup, parsed.data.dropoff, {
+      osrmBaseUrl: process.env.OSRM_BASE_URL,
+      timeoutMs: 2500,
+    });
+    return { success: true, data: route };
   });
 
   // ==========================================================================
@@ -742,6 +760,37 @@ export function buildServer(customStore?: PuroStore) {
     const driver = store.drivers.find((d) => d.id === (body.driverId ?? 'd-1')) ?? store.drivers[0]!;
     driver.isOnline = Boolean(body.isOnline);
     return { success: true, data: driver };
+  });
+
+  app.patch('/v1/driver/location', async (request, reply) => {
+    const parsed = DriverLocationUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', details: parsed.error.flatten() },
+      });
+    }
+    const driver = store.drivers.find((d) => d.id === (parsed.data.driverId ?? 'd-1')) ?? store.drivers[0]!;
+    driver.lat = parsed.data.lat;
+    driver.lng = parsed.data.lng;
+    const updatedAt = new Date().toISOString();
+    if (parsed.data.orderId) {
+      io.to(`order:${parsed.data.orderId}`).emit('order:driver:location', {
+        driverId: driver.id,
+        lat: driver.lat,
+        lng: driver.lng,
+        orderId: parsed.data.orderId,
+      });
+    }
+    return {
+      success: true,
+      data: {
+        driverId: driver.id,
+        lat: driver.lat,
+        lng: driver.lng,
+        updatedAt,
+      },
+    };
   });
 
   app.post('/v1/driver/orders/:id/complete', async (request, reply) => {

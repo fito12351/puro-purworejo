@@ -26,6 +26,9 @@ const REJECT_REASONS = ['Stok menu habis', 'Warung sedang antre penuh', 'Tutup l
 
 export function DashboardOrdersScreen({
   storeOpen,
+  storeName = 'PuroMitra Live',
+  storeDistrict = 'Purworejo Kota',
+  storeRating = 4.9,
   orders,
   unreadNotif,
   onToggleStore,
@@ -37,6 +40,9 @@ export function DashboardOrdersScreen({
   onMarkReady,
 }: {
   storeOpen: boolean;
+  storeName?: string;
+  storeDistrict?: string;
+  storeRating?: number;
   orders: MerchantOrder[];
   unreadNotif: number;
   onToggleStore: (next: boolean) => void;
@@ -51,11 +57,19 @@ export function DashboardOrdersScreen({
   const [filter, setFilter] = useState<OrderTabKey>('NEW');
   const [rejectTarget, setRejectTarget] = useState<MerchantOrder | null>(null);
 
+  const isReadyOrDelivering = (status: string) =>
+    status === 'READY_FOR_PICKUP' ||
+    status === 'SEARCHING_DRIVER' ||
+    status === 'NEEDS_ADMIN_DISPATCH' ||
+    status === 'DRIVER_ASSIGNED' ||
+    status === 'DRIVER_AT_PICKUP' ||
+    status === 'ON_DELIVERY';
+
   const counts = useMemo(
     () => ({
       NEW: orders.filter((o) => o.status === 'WAITING_MERCHANT').length,
       PREPARING: orders.filter((o) => o.status === 'MERCHANT_PREPARING').length,
-      READY: orders.filter((o) => o.status === 'READY_FOR_PICKUP').length,
+      READY: orders.filter((o) => isReadyOrDelivering(o.status)).length,
       DONE: orders.filter((o) => o.status === 'COMPLETED' || o.status === 'CANCELLED').length,
     }),
     [orders],
@@ -63,14 +77,17 @@ export function DashboardOrdersScreen({
 
   const filtered = useMemo(() => {
     if (filter === 'NEW') {
-      return orders.filter(
-        (o) => o.status === 'WAITING_MERCHANT' || o.status === 'READY_FOR_PICKUP',
-      );
+      return orders.filter((o) => o.status === 'WAITING_MERCHANT');
     }
     if (filter === 'PREPARING') return orders.filter((o) => o.status === 'MERCHANT_PREPARING');
-    if (filter === 'READY') return orders.filter((o) => o.status === 'READY_FOR_PICKUP');
+    if (filter === 'READY') return orders.filter((o) => isReadyOrDelivering(o.status));
     return orders.filter((o) => o.status === 'COMPLETED' || o.status === 'CANCELLED');
   }, [filter, orders]);
+
+  const completedNetRp = useMemo(
+    () => orders.filter((o) => o.status === 'COMPLETED').reduce((sum, o) => sum + o.netRp, 0),
+    [orders],
+  );
 
   return (
     <ScrollView
@@ -92,10 +109,10 @@ export function DashboardOrdersScreen({
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                <Text style={styles.storeName}>PuroMitra Live</Text>
+                <Text style={styles.storeName} numberOfLines={1}>{storeName}</Text>
                 {storeOpen && <SoftyPulseDot color="#4ADE80" size={8} />}
               </View>
-              <Text style={styles.storeSub}>Purworejo Kota · Komisi 5%</Text>
+              <Text style={styles.storeSub}>{storeDistrict} · Komisi 5%</Text>
             </View>
           </View>
 
@@ -113,20 +130,20 @@ export function DashboardOrdersScreen({
         {/* 3-Stat Compact Strip */}
         <View style={styles.statsStrip}>
           <View style={styles.statBox}>
-            <Text style={styles.statLabel}>Pesanan Hari Ini</Text>
-            <Text style={styles.statVal}>18</Text>
+            <Text style={styles.statLabel}>Total Pesanan</Text>
+            <Text style={styles.statVal}>{orders.length}</Text>
           </View>
           <View style={styles.statDiv} />
           <View style={styles.statBox}>
-            <Text style={styles.statLabel}>Omzet Bersih</Text>
-            <Text style={styles.statVal}>Rp482.500</Text>
+            <Text style={styles.statLabel}>Omzet Selesai</Text>
+            <Text style={styles.statVal}>{formatRp(completedNetRp)}</Text>
           </View>
           <View style={styles.statDiv} />
           <View style={styles.statBox}>
             <Text style={styles.statLabel}>Rating</Text>
             <View style={styles.ratingStatRow}>
               <Ionicons name="star" size={13} color={t.colors.gold} />
-              <Text style={styles.statVal}>4.9</Text>
+              <Text style={styles.statVal}>{storeRating.toFixed(1)}</Text>
             </View>
           </View>
         </View>
@@ -168,8 +185,8 @@ export function DashboardOrdersScreen({
             [
               ['NEW', `Baru Masuk (${counts.NEW})`],
               ['PREPARING', `Disiapkan (${counts.PREPARING})`],
-              ['READY', `Siap Diambil (${counts.READY})`],
-              ['DONE', `Selesai (${counts.DONE + 13})`],
+              ['READY', `Siap / Diantar (${counts.READY})`],
+              ['DONE', `Selesai (${counts.DONE})`],
             ] as const
           ).map(([key, label]) => {
             const active = filter === key;
@@ -189,6 +206,15 @@ export function DashboardOrdersScreen({
 
         {/* Orders Feed */}
         <View style={styles.ordersList}>
+          {filtered.length === 0 && (
+            <View style={[styles.orderCard, { alignItems: 'center', paddingVertical: 28, gap: 6 }]}>
+              <Ionicons name="receipt-outline" size={30} color={t.colors.textMuted} />
+              <Text style={styles.orderTitle}>Belum ada pesanan di tab ini</Text>
+              <Text style={[styles.orderItems, { textAlign: 'center' }]}>
+                Pastikan status toko BUKA dan katalog menu aktif agar pembeli Puro dapat memesan.
+              </Text>
+            </View>
+          )}
           {filtered.map((order) => {
             const isIncoming = order.status === 'WAITING_MERCHANT';
             const isReadyPickup =
@@ -369,19 +395,19 @@ export function OrderDetailScreen({
   order: MerchantOrder;
   onBack: () => void;
   onOpenChat: () => void;
-  onConfirmSelfPickupPin: (orderId: string) => void;
+  onConfirmSelfPickupPin: (orderId: string, pin: string) => void;
   onMarkReady: (orderId: string) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [pinInput, setPinInput] = useState(order.pickupPin ?? '4829');
+  const [pinInput, setPinInput] = useState('');
 
   const handleVerifyPin = () => {
-    const expected = order.pickupPin ?? '4829';
-    if (pinInput.trim() !== expected) {
-      Alert.alert('PIN Tidak Cocok', `Masukkan PIN 4-digit dari aplikasi pembeli (demo: ${expected}).`);
+    const cleanPin = pinInput.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      Alert.alert('PIN Tidak Valid', 'Masukkan 4 digit PIN dari layar aplikasi Puro pembeli.');
       return;
     }
-    onConfirmSelfPickupPin(order.id);
+    onConfirmSelfPickupPin(order.id, cleanPin);
   };
 
   return (
@@ -479,8 +505,8 @@ export function OrderDetailScreen({
           </View>
         </View>
 
-        {/* Gold Self-Pickup 4-Digit PIN Verification Card */}
-        {order.fulfillment === 'SELF_PICKUP' && order.status !== 'COMPLETED' && (
+        {/* Gold Self-Pickup 4-Digit PIN Verification Card — ONLY when READY_FOR_PICKUP */}
+        {order.fulfillment === 'SELF_PICKUP' && order.status === 'READY_FOR_PICKUP' && (
           <View style={styles.pinVerifyCard}>
             <View style={styles.pinHeader}>
               <Ionicons name="shield-checkmark" size={18} color={t.colors.amber} />
@@ -521,10 +547,12 @@ export function OrderDetailScreen({
 const CAT_FILTERS = ['Semua', 'Makanan Berat', 'Minuman Khas', 'Bundling'] as const;
 
 export function CatalogScreen({
+  storeName = 'Mitra UMKM Puro',
   catalog,
   onToggleStock,
   onOpenAddProduct,
 }: {
+  storeName?: string;
   catalog: CatalogProduct[];
   onToggleStock: (productId: string) => void;
   onOpenAddProduct: () => void;
@@ -552,7 +580,7 @@ export function CatalogScreen({
           <View>
             <Text style={styles.pageHeading}>Katalog Produk</Text>
             <Text style={styles.pageSub}>
-              Warung Bu Siti · {availableCount} tersedia, {outCount} habis
+              {storeName} · {availableCount} tersedia, {outCount} habis
             </Text>
           </View>
           <Pressable style={styles.addHeaderBtn} onPress={onOpenAddProduct}>
@@ -598,6 +626,15 @@ export function CatalogScreen({
         contentContainerStyle={[styles.scrollPad, { paddingBottom: 112 }]}
         showsVerticalScrollIndicator={false}
       >
+        {filtered.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 28, gap: 6 }]}>
+            <Ionicons name="fast-food-outline" size={30} color={t.colors.textMuted} />
+            <Text style={styles.cardTitle}>Katalog masih kosong</Text>
+            <Text style={[styles.mutedSmall, { textAlign: 'center' }]}>
+              Ketuk tombol &quot;+ Tambah&quot; di kanan atas untuk mulai menambahkan menu atau produk Anda.
+            </Text>
+          </View>
+        )}
         {filtered.map((item) => (
           <View key={item.id} style={styles.productCard}>
             <Image source={{ uri: item.imageUrl }} style={styles.productThumb} />
@@ -646,26 +683,28 @@ export function AddProductScreen({
   onSaveProduct: (product: CatalogProduct) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [name, setName] = useState('Nasi Goreng Ayam Kampung Spesial');
-  const [desc, setDesc] = useState(
-    'Nasi goreng bumbu rempah rumahan dengan suwiran ayam kampung, telur orak-arik, dan acar segar.',
-  );
-  const [priceStr, setPriceStr] = useState('21000');
+  const [name, setName] = useState('');
+  const [desc, setDesc] = useState('');
+  const [priceStr, setPriceStr] = useState('');
   const [category, setCategory] = useState<CatalogProduct['category']>('Makanan Berat');
   const [selfPickup, setSelfPickup] = useState(true);
 
   const handleSave = () => {
-    const parsedPrice = Number(priceStr.replace(/[^0-9]/g, '')) || 18000;
+    const parsedPrice = Number(priceStr.replace(/[^0-9]/g, '')) || 0;
+    if (!name.trim() || parsedPrice <= 0) {
+      Alert.alert('Data Belum Lengkap', 'Isi nama produk dan harga jual yang valid terlebih dahulu.');
+      return;
+    }
     onSaveProduct({
       id: `c-${Date.now()}`,
-      name: name.trim() || 'Menu Baru Warung',
+      name: name.trim(),
       category,
       description: desc.trim(),
       priceRp: parsedPrice,
       soldToday: 0,
       available: true,
       selfPickupEnabled: selfPickup,
-      imageUrl: 'https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=300&q=80',
+      imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=300&q=80',
     });
   };
 
@@ -702,7 +741,13 @@ export function AddProductScreen({
         <View style={styles.card}>
           <View style={styles.fieldGroup}>
             <Text style={styles.fieldLabel}>Nama Produk</Text>
-            <TextInput value={name} onChangeText={setName} style={styles.fieldInput} />
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Contoh: Soto Ayam Kampung"
+              placeholderTextColor={t.colors.textMuted}
+              style={styles.fieldInput}
+            />
           </View>
 
           <View style={styles.fieldGroup}>
@@ -710,6 +755,8 @@ export function AddProductScreen({
             <TextInput
               value={desc}
               onChangeText={setDesc}
+              placeholder="Ceritakan bahan atau keunggulan menu Anda"
+              placeholderTextColor={t.colors.textMuted}
               multiline
               style={[styles.fieldInput, { minHeight: 68, textAlignVertical: 'top' }]}
             />
@@ -722,6 +769,8 @@ export function AddProductScreen({
               <TextInput
                 value={priceStr}
                 onChangeText={setPriceStr}
+                placeholder="15000"
+                placeholderTextColor={t.colors.textMuted}
                 keyboardType="number-pad"
                 style={styles.priceInput}
               />

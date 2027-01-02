@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,12 +13,20 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Location from 'expo-location';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
-import { calculateOrderBreakdown } from '@puro/shared';
 import {
-  INITIAL_DRIVER_CHAT,
+  calculateOrderBreakdown,
+  checkPurworejoGeofenceLocal,
+  fetchOsrmRoute,
+  reverseGeocodePurworejo,
+  type GeofenceCheckDto,
+  type LatLng,
+  type RouteGeometryDto,
+} from '@puro/shared';
+import { LeafletMapView } from '../components/LeafletMapView';
+import {
   type ChatMessage,
   type OrderHistoryEntry,
 } from '../data/sandboxData';
@@ -30,30 +41,113 @@ const WEIGHT_OPTS = ['≤ 5 kg', '5–10 kg', '10–20 kg'] as const;
 export function PuroKirimScreen({
   onBack,
   onCreateParcelOrder,
+  onCheckGeofence,
+  onGetRoute,
 }: {
   onBack: () => void;
   onCreateParcelOrder: (summary: {
     pickup: string;
     dropoff: string;
+    pickupCoord: LatLng;
+    dropoffCoord: LatLng;
     pkgType: string;
     totalRp: number;
   }) => void;
+  onCheckGeofence?: (lat: number, lng: number) => Promise<GeofenceCheckDto>;
+  onGetRoute?: (pickup: LatLng, dropoff: LatLng) => Promise<RouteGeometryDto>;
 }) {
   const insets = useSafeAreaInsets();
-  const [pickup, setPickup] = useState('Jl. Ahmad Yani No. 14, Purworejo Kota');
-  const [dropoff, setDropoff] = useState('Stasiun Kutoarjo, Jl. P. Diponegoro');
-  const [senderInfo, setSenderInfo] = useState('Fito Pratama · 0812-3456-7890');
-  const [receiverInfo, setReceiverInfo] = useState('Mas Dimas · 0857-2811-0092');
+  const [pickup, setPickup] = useState('');
+  const [dropoff, setDropoff] = useState('');
+  const [pickupCoord, setPickupCoord] = useState<LatLng>({ lat: -7.7139, lng: 110.0085 });
+  const [dropoffCoord, setDropoffCoord] = useState<LatLng>({ lat: -7.7248, lng: 109.9112 });
+  const [activePinMode, setActivePinMode] = useState<'PICKUP' | 'DROPOFF'>('DROPOFF');
+  const [routeCoords, setRouteCoords] = useState<Array<[number, number]>>([
+    [-7.7139, 110.0085],
+    [-7.7248, 109.9112],
+  ]);
+  const [etaMins, setEtaMins] = useState(18);
+  const [geoCheck, setGeoCheck] = useState<GeofenceCheckDto>(() =>
+    checkPurworejoGeofenceLocal({ lat: -7.7248, lng: 109.9112 }),
+  );
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [senderInfo, setSenderInfo] = useState('');
+  const [receiverInfo, setReceiverInfo] = useState('');
   const [pkgCat, setPkgCat] = useState<string>('Makanan');
   const [weight, setWeight] = useState<string>('≤ 5 kg');
-  const [distanceKm, setDistanceKm] = useState(4.2);
+  const [distanceKm, setDistanceKm] = useState(10.5);
+  const [distanceExceeded, setDistanceExceeded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const loader = onGetRoute
+      ? onGetRoute(pickupCoord, dropoffCoord).catch(() => fetchOsrmRoute(pickupCoord, dropoffCoord))
+      : fetchOsrmRoute(pickupCoord, dropoffCoord);
+    void loader.then((route) => {
+      if (!alive) return;
+      setRouteCoords(route.coordinates);
+      const rawKm = Number(Math.max(0.5, route.distanceMeters / 1000).toFixed(1));
+      setDistanceExceeded(route.distanceMeters > 12_000);
+      setDistanceKm(rawKm);
+      setEtaMins(Math.max(5, Math.round(route.durationSeconds / 60)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pickupCoord, dropoffCoord, onGetRoute]);
+
+  const applyPinSelection = useCallback(
+    async (lat: number, lng: number, target: 'PICKUP' | 'DROPOFF') => {
+      if (target === 'PICKUP') {
+        setPickupCoord({ lat, lng });
+      } else {
+        setDropoffCoord({ lat, lng });
+      }
+      setGpsBusy(true);
+      try {
+        const [rev, geo] = await Promise.all([
+          reverseGeocodePurworejo(lat, lng),
+          onCheckGeofence
+            ? onCheckGeofence(lat, lng).catch(() => checkPurworejoGeofenceLocal({ lat, lng }))
+            : Promise.resolve(checkPurworejoGeofenceLocal({ lat, lng })),
+        ]);
+        if (target === 'PICKUP') {
+          setPickup(rev.address);
+        } else {
+          setDropoff(rev.address);
+        }
+        setGeoCheck(geo);
+      } finally {
+        setGpsBusy(false);
+      }
+    },
+    [onCheckGeofence],
+  );
+
+  const handleUseMyGps = async () => {
+    setGpsBusy(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Alert.alert('Izin Lokasi Dibutuhkan', 'Izinkan akses lokasi agar titik jemput otomatis terkunci.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      await applyPinSelection(pos.coords.latitude, pos.coords.longitude, activePinMode);
+    } catch {
+      Alert.alert('GPS Tidak Tersedia', 'Pastikan GPS perangkat aktif lalu coba lagi.');
+    } finally {
+      setGpsBusy(false);
+    }
+  };
 
   const breakdown = calculateOrderBreakdown({
     serviceType: 'PURO_KIRIM',
     fulfillmentType: 'DELIVERY',
     itemsSubtotalRp: 0,
-    distanceMeters: Math.round(distanceKm * 1000),
+    distanceMeters: Math.min(12_000, Math.round(distanceKm * 1000)),
   });
+  const canSubmitParcel = geoCheck.allowedDelivery && !distanceExceeded;
 
   return (
     <View style={styles.root}>
@@ -76,32 +170,75 @@ export function PuroKirimScreen({
           </Text>
         </View>
 
-        {/* Mini Route Map Card */}
+        {/* Interactive Pin Mode Toggle + Real GPS Button */}
+        <View style={styles.chipRow}>
+          <Pressable
+            onPress={() => setActivePinMode('PICKUP')}
+            style={[styles.chip, activePinMode === 'PICKUP' && styles.chipActive]}
+          >
+            <Text style={[styles.chipText, activePinMode === 'PICKUP' && styles.chipTextActive]}>
+              Set Pin Jemput
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setActivePinMode('DROPOFF')}
+            style={[styles.chip, activePinMode === 'DROPOFF' && styles.chipActivePurple]}
+          >
+            <Text style={[styles.chipText, activePinMode === 'DROPOFF' && styles.chipTextActive]}>
+              Set Pin Tujuan
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void handleUseMyGps()}
+            style={styles.chip}
+            disabled={gpsBusy}
+          >
+            {gpsBusy ? (
+              <ActivityIndicator size="small" color={theme.colors.primaryDark} />
+            ) : (
+              <Text style={[styles.chipText, { color: theme.colors.primaryDark }]}>GPS Saya</Text>
+            )}
+          </Pressable>
+        </View>
+
+        {/* Real Leaflet OSM + OSRM Route Map Card */}
         <View style={styles.mapCard}>
-          <Svg width="100%" height={128} viewBox="0 0 360 128">
-            <Rect x="0" y="0" width="360" height="128" fill="#ECF4EE" />
-            <Line x1="0" y1="64" x2="360" y2="64" stroke="#FFFFFF" strokeWidth="10" />
-            <Line x1="90" y1="0" x2="90" y2="128" stroke="#FFFFFF" strokeWidth="8" />
-            <Line x1="270" y1="0" x2="270" y2="128" stroke="#FFFFFF" strokeWidth="8" />
-            <Path
-              d="M 78 78 Q 180 28 282 70"
-              stroke="#168A52"
-              strokeWidth="4"
-              strokeDasharray="6 4"
-              fill="none"
-            />
-            <Circle cx="78" cy="78" r="8" fill="#168A52" stroke="#FFFFFF" strokeWidth="2.5" />
-            <Circle cx="282" cy="70" r="8" fill="#6D3BB3" stroke="#FFFFFF" strokeWidth="2.5" />
-            <SvgText x="78" y="102" fill="#101828" fontSize="10" fontWeight="700" textAnchor="middle">
-              Purworejo Kota
-            </SvgText>
-            <SvgText x="282" y="96" fill="#101828" fontSize="10" fontWeight="700" textAnchor="middle">
-              Stasiun Kutoarjo
-            </SvgText>
-          </Svg>
+          <LeafletMapView
+            height={196}
+            center={activePinMode === 'PICKUP' ? pickupCoord : dropoffCoord}
+            zoom={13}
+            markers={[
+              {
+                id: 'pickup',
+                lat: pickupCoord.lat,
+                lng: pickupCoord.lng,
+                label: 'Jemput',
+                role: 'pickup',
+                draggable: activePinMode === 'PICKUP',
+              },
+              {
+                id: 'dropoff',
+                lat: dropoffCoord.lat,
+                lng: dropoffCoord.lng,
+                label: 'Tujuan',
+                role: 'dropoff',
+                draggable: activePinMode === 'DROPOFF',
+              },
+            ]}
+            routeCoords={routeCoords}
+            routeColor="#1F8A5B"
+            showWave1Zones
+            interactivePin
+            fitToBounds
+            showZoomControl={false}
+            onPinMove={(lat, lng, markerId) => {
+              const target = markerId === 'pickup' ? 'PICKUP' : markerId === 'dropoff' ? 'DROPOFF' : activePinMode;
+              void applyPinSelection(lat, lng, target);
+            }}
+          />
           <View style={styles.routeEtaPill}>
             <Text style={styles.routeEtaText}>
-              {distanceKm} km · ~{Math.round(distanceKm * 3.8)} mnt
+              {distanceKm} km · ~{etaMins} mnt · {geoCheck.allowedDelivery ? 'Wave 1' : 'Luar Zona'}
             </Text>
           </View>
         </View>
@@ -136,19 +273,13 @@ export function PuroKirimScreen({
             </View>
           </View>
 
-          <View style={styles.chipRow}>
-            {[2.0, 4.2, 7.5, 10.5].map((km) => (
-              <Pressable
-                key={km}
-                onPress={() => setDistanceKm(km)}
-                style={[styles.chip, distanceKm === km && styles.chipActive]}
-              >
-                <Text style={[styles.chipText, distanceKm === km && styles.chipTextActive]}>
-                  {km} km
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          {(!geoCheck.allowedDelivery || distanceExceeded) && (
+            <Text style={{ fontSize: 12, color: theme.colors.danger, fontWeight: '700' }}>
+              {distanceExceeded
+                ? `Jarak rute (${distanceKm} km) melebihi batas maksimal 12 km PuroKirim.`
+                : 'Titik tujuan berada di luar zona antar aktif Wave 1 Purworejo.'}
+            </Text>
+          )}
         </View>
 
         {/* Sender & Receiver Contacts */}
@@ -159,6 +290,8 @@ export function PuroKirimScreen({
             <TextInput
               value={senderInfo}
               onChangeText={setSenderInfo}
+              placeholder="Contoh: Nama Pengirim · 08xxxxxxxxxx"
+              placeholderTextColor={theme.colors.textMuted}
               style={styles.fieldInput}
             />
           </View>
@@ -167,6 +300,8 @@ export function PuroKirimScreen({
             <TextInput
               value={receiverInfo}
               onChangeText={setReceiverInfo}
+              placeholder="Contoh: Nama Penerima · 08xxxxxxxxxx"
+              placeholderTextColor={theme.colors.textMuted}
               style={styles.fieldInput}
             />
           </View>
@@ -221,15 +356,22 @@ export function PuroKirimScreen({
 
       <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         <Pressable
-          style={styles.primaryPillBtn}
-          onPress={() =>
+          disabled={!canSubmitParcel}
+          style={[styles.primaryPillBtn, !canSubmitParcel && { opacity: 0.45 }]}
+          onPress={() => {
+            if (!pickup.trim() || !dropoff.trim()) {
+              Alert.alert('Alamat Belum Lengkap', 'Isi atau pilih titik jemput dan titik tujuan di peta terlebih dahulu.');
+              return;
+            }
             onCreateParcelOrder({
-              pickup,
-              dropoff,
+              pickup: pickup.trim(),
+              dropoff: dropoff.trim(),
+              pickupCoord,
+              dropoffCoord,
               pkgType: `${pkgCat} (${weight})`,
               totalRp: breakdown.grandTotalRp,
-            })
-          }
+            });
+          }}
         >
           <Text style={styles.primaryPillText}>
             Cari Driver Sekarang · {formatRp(breakdown.grandTotalRp)}
@@ -247,14 +389,38 @@ const DRIVER_QUICK_REPLIES = ['Sudah dekat?', 'Titip di pagar ya', 'Terima kasih
 
 export function InAppChatScreen({
   orderCode,
+  driverName = 'Driver Puro',
   onBack,
+  onFetchMessages,
+  onSendMessage,
 }: {
   orderCode: string;
+  driverName?: string;
   onBack: () => void;
+  onFetchMessages?: () => Promise<ChatMessage[]>;
+  onSendMessage?: (text: string) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_DRIVER_CHAT);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (!onFetchMessages) return;
+    let alive = true;
+    const sync = () => {
+      void onFetchMessages()
+        .then((live) => {
+          if (alive && live.length > 0) setMessages(live);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const id = setInterval(sync, 5_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [onFetchMessages]);
 
   const sendText = (text: string) => {
     const clean = text.trim();
@@ -270,21 +436,29 @@ export function InAppChatScreen({
       },
     ]);
     setDraft('');
+    if (onSendMessage) {
+      void onSendMessage(clean)
+        .then(() => onFetchMessages?.().then((live) => live.length > 0 && setMessages(live)))
+        .catch(() => {});
+    }
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
         <Pressable style={styles.iconBtn} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={theme.colors.ink} />
         </Pressable>
         <View style={{ flex: 1, marginHorizontal: 10 }}>
-          <Text style={styles.chatHeaderName}>Budi Santoso · Driver Puro</Text>
+          <Text style={styles.chatHeaderName}>{driverName} · Driver Puro</Text>
           <Text style={styles.chatHeaderCode}>{orderCode} · Online</Text>
         </View>
         <Pressable
           style={styles.callPillBtn}
-          onPress={() => Alert.alert('Telepon Driver', 'Menghubungi Budi Santoso...')}
+          onPress={() => Alert.alert('Telepon Driver', `Menghubungi ${driverName}...`)}
         >
           <Ionicons name="call" size={17} color={theme.colors.primaryDark} />
         </Pressable>
@@ -295,8 +469,16 @@ export function InAppChatScreen({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.chatDateBadge}>
-          <Text style={styles.chatDateText}>Hari ini · 11.42 WIB</Text>
+          <Text style={styles.chatDateText}>Chat Order · {orderCode}</Text>
         </View>
+
+        {messages.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 20 }]}>
+            <Text style={{ fontSize: 13, color: theme.colors.textMuted, textAlign: 'center' }}>
+              Belum ada pesan. Kirim pesan singkat atau patokan rumah untuk driver di bawah.
+            </Text>
+          </View>
+        )}
 
         {messages.map((m) => {
           const isUser = m.sender === 'USER';
@@ -359,7 +541,7 @@ export function InAppChatScreen({
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -380,18 +562,20 @@ export function OrdersHistoryScreen({
     merchantName: string;
     itemsSummary: string;
     totalRp: number;
-  };
+  } | null;
   history: OrderHistoryEntry[];
   onOpenTracking: () => void;
   onReorder: (merchantId: string) => void;
   onSubmitRating: (orderId: string, merchantStars: number, driverStars: number) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<'ACTIVE' | 'DONE'>('DONE');
+  const [tab, setTab] = useState<'ACTIVE' | 'DONE'>(activeOrder ? 'ACTIVE' : 'DONE');
   const [ratingTarget, setRatingTarget] = useState<OrderHistoryEntry | null>(null);
   const [merchantStars, setMerchantStars] = useState(5);
   const [driverStars, setDriverStars] = useState(5);
   const [tags, setTags] = useState<string[]>(['Rasa Mantap', 'Driver Ramah']);
+
+  const doneHistory = history.filter((h) => h.status === 'COMPLETED');
 
   const toggleTag = (t: string) => {
     setTags((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
@@ -406,14 +590,16 @@ export function OrdersHistoryScreen({
             style={[styles.segBtn, tab === 'ACTIVE' && styles.segBtnActive]}
             onPress={() => setTab('ACTIVE')}
           >
-            <Text style={[styles.segText, tab === 'ACTIVE' && styles.segTextActive]}>Aktif (1)</Text>
+            <Text style={[styles.segText, tab === 'ACTIVE' && styles.segTextActive]}>
+              Aktif ({activeOrder ? 1 : 0})
+            </Text>
           </Pressable>
           <Pressable
             style={[styles.segBtn, tab === 'DONE' && styles.segBtnActive]}
             onPress={() => setTab('DONE')}
           >
             <Text style={[styles.segText, tab === 'DONE' && styles.segTextActive]}>
-              Selesai ({history.length})
+              Selesai ({doneHistory.length})
             </Text>
           </Pressable>
         </View>
@@ -424,24 +610,42 @@ export function OrdersHistoryScreen({
         showsVerticalScrollIndicator={false}
       >
         {tab === 'ACTIVE' ? (
-          <Pressable style={styles.activeOrderCard} onPress={onOpenTracking}>
-            <View style={styles.histTopRow}>
-              <Text style={styles.histCode}>Aktif · {activeOrder.code}</Text>
-              <View style={styles.badgeActive}>
-                <Text style={styles.badgeActiveText}>Sedang Diantar</Text>
+          activeOrder ? (
+            <Pressable style={styles.activeOrderCard} onPress={onOpenTracking}>
+              <View style={styles.histTopRow}>
+                <Text style={styles.histCode}>Aktif · {activeOrder.code}</Text>
+                <View style={styles.badgeActive}>
+                  <Text style={styles.badgeActiveText}>Diproses</Text>
+                </View>
               </View>
-            </View>
-            <Text style={styles.histMerchant}>{activeOrder.merchantName}</Text>
-            <Text style={styles.histItems}>{activeOrder.itemsSummary}</Text>
-            <View style={styles.histBottomRow}>
-              <Text style={styles.histPrice}>{formatRp(activeOrder.totalRp)}</Text>
-              <View style={styles.trackMiniBtn}>
-                <Text style={styles.trackMiniBtnText}>Lacak Live →</Text>
+              <Text style={styles.histMerchant}>{activeOrder.merchantName}</Text>
+              <Text style={styles.histItems}>{activeOrder.itemsSummary}</Text>
+              <View style={styles.histBottomRow}>
+                <Text style={styles.histPrice}>{formatRp(activeOrder.totalRp)}</Text>
+                <View style={styles.trackMiniBtn}>
+                  <Text style={styles.trackMiniBtnText}>Lacak Live →</Text>
+                </View>
               </View>
+            </Pressable>
+          ) : (
+            <View style={[styles.card, { alignItems: 'center', paddingVertical: 28, gap: 6 }]}>
+              <Ionicons name="receipt-outline" size={30} color={theme.colors.textMuted} />
+              <Text style={styles.histMerchant}>Belum ada pesanan aktif</Text>
+              <Text style={[styles.histItems, { textAlign: 'center' }]}>
+                Pesanan kuliner, sembako, atau PuroKirim yang sedang berjalan akan muncul di sini.
+              </Text>
             </View>
-          </Pressable>
+          )
+        ) : doneHistory.length === 0 ? (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 28, gap: 6 }]}>
+            <Ionicons name="checkmark-done-circle-outline" size={30} color={theme.colors.textMuted} />
+            <Text style={styles.histMerchant}>Belum ada riwayat pesanan</Text>
+            <Text style={[styles.histItems, { textAlign: 'center' }]}>
+              Riwayat transaksi yang telah selesai akan tercatat otomatis di sini.
+            </Text>
+          </View>
         ) : (
-          history.map((item) => (
+          doneHistory.map((item) => (
             <View key={item.id} style={styles.histCard}>
               <View style={styles.histTopRow}>
                 <Text style={styles.histCode}>

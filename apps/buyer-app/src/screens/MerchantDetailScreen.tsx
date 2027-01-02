@@ -12,8 +12,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  MERCHANTS,
-  MENU_ITEMS,
   type MerchantStore,
   type MenuItem,
 } from '../data/sandboxData';
@@ -23,6 +21,8 @@ import { formatRp, theme } from '../theme';
  * SCREEN 14: PENCARIAN & DAFTAR TOKO (Stitch Pencarian.html)
  * ============================================================================ */
 interface SearchStoresProps {
+  merchants?: MerchantStore[];
+  menuItems?: MenuItem[];
   initialCategory?: string;
   onBack: () => void;
   onSelectMerchant: (merchant: MerchantStore) => void;
@@ -32,6 +32,8 @@ const SEARCH_CATS = ['Semua', 'Kuliner', 'Sembako & UMKM', 'Oleh-Oleh'] as const
 const POPULAR_KEYWORDS = ['Dawet Ireng', 'Sate Winong', 'Beras Sindurjan', 'Clorot'] as const;
 
 export function SearchStoresScreen({
+  merchants = [],
+  menuItems = [],
   initialCategory,
   onBack,
   onSelectMerchant,
@@ -47,11 +49,11 @@ export function SearchStoresScreen({
   );
   const [onlyNearest, setOnlyNearest] = useState(false);
   const [onlyTopRated, setOnlyTopRated] = useState(false);
-  const [onlySelfPickup, setOnlySelfPickup] = useState(false);
+  const [onlySelfPickup, setOnlySelfPickup] = useState(initialCategory === 'Self-Pickup');
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = MERCHANTS.filter((m) => {
+    const list = merchants.filter((m) => {
       const catOk =
         cat === 'Semua' ||
         (cat === 'Sembako & UMKM' && (m.category === 'Sembako' || m.service === 'PURO_MART')) ||
@@ -61,7 +63,7 @@ export function SearchStoresScreen({
         m.name.toLowerCase().includes(q) ||
         m.tagline.toLowerCase().includes(q) ||
         m.district.toLowerCase().includes(q) ||
-        MENU_ITEMS.some(
+        menuItems.some(
           (item) => item.merchantId === m.id && item.name.toLowerCase().includes(q),
         );
       const ratingOk = !onlyTopRated || m.rating >= 4.7;
@@ -69,7 +71,7 @@ export function SearchStoresScreen({
       return catOk && qOk && ratingOk && pickupOk;
     });
     return onlyNearest ? [...list].sort((a, b) => a.distanceKm - b.distanceKm) : list;
-  }, [cat, onlyNearest, onlySelfPickup, onlyTopRated, query]);
+  }, [cat, merchants, menuItems, onlyNearest, onlySelfPickup, onlyTopRated, query]);
 
   return (
     <View style={styles.root}>
@@ -229,9 +231,11 @@ export function SearchStoresScreen({
                 <Text style={styles.searchFeeText}>
                   Ongkir {formatRp(merchant.deliveryFeePreviewRp)} · {merchant.distanceKm} km
                 </Text>
-                <View style={styles.badgePurpleMini}>
-                  <Text style={styles.badgePurpleMiniText}>Bisa Self-Pickup</Text>
-                </View>
+                {merchant.selfPickup && (
+                  <View style={styles.badgePurpleMini}>
+                    <Text style={styles.badgePurpleMiniText}>Bisa Self-Pickup</Text>
+                  </View>
+                )}
               </View>
               <View style={styles.commissionChip}>
                 <Ionicons name="checkmark-circle" size={12} color={theme.colors.primaryDark} />
@@ -258,6 +262,7 @@ export function SearchStoresScreen({
  * ============================================================================ */
 interface DetailProps {
   merchant: MerchantStore;
+  menuItems?: MenuItem[];
   cart: Record<string, number>;
   onAddItem: (item: MenuItem) => void;
   onRemoveItem: (itemId: string) => void;
@@ -267,6 +272,7 @@ interface DetailProps {
 
 export function MerchantDetailScreen({
   merchant,
+  menuItems = [],
   cart,
   onAddItem,
   onRemoveItem,
@@ -276,9 +282,9 @@ export function MerchantDetailScreen({
   const insets = useSafeAreaInsets();
   const [liked, setLiked] = useState(false);
 
-  const items = MENU_ITEMS.filter((i) => i.merchantId === merchant.id);
+  const items = menuItems.filter((i) => i.merchantId === merchant.id);
   const totalCount = Object.values(cart).reduce((a, b) => a + b, 0);
-  const totalRp = MENU_ITEMS.reduce(
+  const totalRp = menuItems.reduce(
     (sum, item) => sum + (cart[item.id] ?? 0) * item.priceRp,
     0,
   );
@@ -343,7 +349,9 @@ export function MerchantDetailScreen({
             <View style={styles.infoDivider} />
             <View style={styles.infoItem}>
               <Ionicons name="storefront-outline" size={15} color={theme.colors.secondary} />
-              <Text style={styles.infoText}>Bisa Self-Pickup</Text>
+              <Text style={styles.infoText}>
+                {merchant.selfPickup ? 'Bisa Self-Pickup' : 'Antar Kurir Puro'}
+              </Text>
             </View>
             <View style={styles.infoDivider} />
             <View style={styles.infoItem}>
@@ -371,6 +379,15 @@ export function MerchantDetailScreen({
           </View>
 
           <View style={styles.menuList}>
+            {items.length === 0 && (
+              <View style={styles.emptyBox}>
+                <Ionicons name="fast-food-outline" size={28} color={theme.colors.textMuted} />
+                <Text style={styles.emptyTitle}>Menu belum tersedia</Text>
+                <Text style={styles.emptySub}>
+                  Mitra UMKM ini belum menambahkan katalog produk aktif.
+                </Text>
+              </View>
+            )}
             {items.map((item) => {
               const qty = cart[item.id] ?? 0;
               return (

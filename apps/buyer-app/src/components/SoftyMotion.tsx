@@ -3,6 +3,7 @@ import {
   Animated,
   Easing,
   Pressable,
+  StyleSheet,
   type PressableProps,
   type StyleProp,
   View,
@@ -98,21 +99,29 @@ export function SoftyFadeIn({
 export function SoftyPressable({
   children,
   style,
+  containerStyle,
   scaleTo = 0.96,
   pressOffsetY = 2,
   onPressIn,
   onPressOut,
   ...rest
-}: PressableProps & {
+}: Omit<PressableProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
+  containerStyle?: StyleProp<ViewStyle>;
   scaleTo?: number;
   pressOffsetY?: number;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
   const translateY = useRef(new Animated.Value(0)).current;
+  const flat: ViewStyle = StyleSheet.flatten(style) ?? {};
+  const outerLayout: ViewStyle = {};
+  if (flat.flex !== undefined) outerLayout.flex = flat.flex;
+  if (flat.flexGrow !== undefined) outerLayout.flexGrow = flat.flexGrow;
+  if (flat.flexShrink !== undefined) outerLayout.flexShrink = flat.flexShrink;
+  if (flat.alignSelf !== undefined) outerLayout.alignSelf = flat.alignSelf;
 
   return (
-    <Animated.View style={{ transform: [{ scale }, { translateY }] }}>
+    <Animated.View style={[outerLayout, containerStyle, { transform: [{ scale }, { translateY }] }]}>
       <Pressable
         {...rest}
         style={style}

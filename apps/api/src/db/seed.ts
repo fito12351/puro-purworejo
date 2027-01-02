@@ -168,358 +168,119 @@ export async function seedPuroDatabase(prisma: PrismaClient): Promise<void> {
     });
   }
 
-  // 5. Starter Purworejo UMKM Merchants (including Reviewer Mitra account)
-  const starterMerchants: Array<{
-    email: string;
-    ownerName: string;
-    phone: string;
-    isReviewerDemo: boolean;
-    slug: string;
-    name: string;
-    category: MerchantCategory;
-    description: string;
-    address: string;
-    zoneCode: string;
-    lat: number;
-    lng: number;
-    bankCode: string;
-    bankAccountNumber: string;
-    bankAccountName: string;
-    verificationStatus: 'APPROVED' | 'PENDING_VERIFICATION';
-    isOpen: boolean;
-    products: Array<{ name: string; categoryName: string; description: string; priceRp: number }>;
-  }> = [
-    {
-      email: 'reviewer.mitra@puro.id',
-      ownerName: 'Ibu Siti Aminah',
-      phone: '6281100000002',
-      isReviewerDemo: true,
-      slug: 'warung-dawet-ireng-soto-bu-siti',
-      name: 'Warung Dawet Ireng & Soto Bu Siti',
-      category: 'FOOD_BEVERAGE',
-      description: 'Dawet ireng asli Butuh & soto ayam kampung khas Alun-Alun Purworejo.',
-      address: 'Jl. Kol. Sugiono No. 18, Purworejo Kota',
-      zoneCode: 'PWR_KOTA',
-      lat: -7.7128,
-      lng: 110.0091,
-      bankCode: 'BRI',
-      bankAccountNumber: '004201029384501',
-      bankAccountName: 'Siti Aminah',
-      verificationStatus: 'APPROVED',
-      isOpen: true,
-      products: [
-        { name: 'Soto Ayam Kampung Purworejo', categoryName: 'Makanan Berat', description: 'Kuah kaldu bening + suwiran ayam kampung & perkedel', priceRp: 18000 },
-        { name: 'Dawet Ireng Asli Santan Segar', categoryName: 'Minuman', description: 'Gula aren murni Kaligesing + santan peras segar', priceRp: 10000 },
-        { name: 'Nasi Goreng Kampung Telur Ceplok', categoryName: 'Makanan Berat', description: 'Bumbu ulek tradisional + kerupuk udang', priceRp: 19000 },
-        { name: 'Tahu Kupat Purworejo', categoryName: 'Makanan Berat', description: 'Lontong, tahu goreng, kol, tauge & kuah kacang gula jawa', priceRp: 14000 },
-      ],
-    },
-    {
-      email: 'kedai.kaligesing@puro.id',
-      ownerName: 'Mas Bagus Wijaya',
-      phone: '6281322001002',
-      isReviewerDemo: false,
-      slug: 'kedai-kopi-manggis-kaligesing',
-      name: 'Kedai Kopi & Manggis Kaligesing',
-      category: 'FOOD_BEVERAGE',
-      description: 'Kopi robusta lereng Menoreh & es teh manggis segar.',
-      address: 'Jl. Pemuda No. 42, Kec. Purworejo',
-      zoneCode: 'PWR_KOTA',
-      lat: -7.7165,
-      lng: 110.0112,
-      bankCode: 'BCA',
-      bankAccountNumber: '2340918273',
-      bankAccountName: 'Bagus Wijaya',
-      verificationStatus: 'APPROVED',
-      isOpen: true,
-      products: [
-        { name: 'Kopi Susu Gula Aren Menoreh', categoryName: 'Minuman', description: 'Espresso robusta lokal + susu segar + gula aren', priceRp: 16000 },
-        { name: 'Es Teh Manggis Kaligesing', categoryName: 'Minuman', description: 'Teh seduh wangi dengan sirup kulit manggis segar', priceRp: 12000 },
-        { name: 'Pisang Goreng Keju Cokelat', categoryName: 'Camilan', description: 'Pisang kepok renyah isi 5 potong', priceRp: 15000 },
-      ],
-    },
-    {
-      email: 'sembako.kutoarjo@puro.id',
-      ownerName: 'Pak Hendro Susilo',
-      phone: '6281322001003',
-      isReviewerDemo: false,
-      slug: 'toko-sembako-berkah-kutoarjo',
-      name: 'Toko Sembako Berkah Kutoarjo',
-      category: 'GROCERY_MART',
-      description: 'Beras lokal Purworejo, minyak goreng, telur & kebutuhan harian.',
-      address: 'Jl. Pangeran Diponegoro No. 88, Kutoarjo',
-      zoneCode: 'KUTOARJO',
-      lat: -7.7182,
-      lng: 109.9145,
-      bankCode: 'MANDIRI',
-      bankAccountNumber: '1360009182736',
-      bankAccountName: 'Hendro Susilo',
-      verificationStatus: 'APPROVED',
-      isOpen: true,
-      products: [
-        { name: 'Beras Pandan Wangi Purworejo 5kg', categoryName: 'Sembako', description: 'Pulen wangi hasil panen petani lokal', priceRp: 74000 },
-        { name: 'Telur Ayam Negeri 1kg', categoryName: 'Sembako', description: 'Segar langsung dari peternak Banyuurip', priceRp: 29000 },
-        { name: 'Minyak Goreng Kemasan 1L', categoryName: 'Sembako', description: 'Kualitas jernih kemasan pouch 1 liter', priceRp: 17500 },
-      ],
-    },
-    {
-      email: 'oleholeh.burini@puro.id',
-      ownerName: 'Ibu Rini Wulandari',
-      phone: '6281322001004',
-      isReviewerDemo: false,
-      slug: 'oleh-oleh-geblek-clorot-bu-rini',
-      name: 'Oleh-Oleh Geblek & Clorot Bu Rini',
-      category: 'SOUVENIR_CRAFT',
-      description: 'Clorot janur, geblek hangat, kue lompong & rengginang Purworejo.',
-      address: 'Jl. Urip Sumoharjo No. 9, Bayan',
-      zoneCode: 'BAYAN',
-      lat: -7.7201,
-      lng: 109.9632,
-      bankCode: 'BRI',
-      bankAccountNumber: '004201088441201',
-      bankAccountName: 'Rini Wulandari',
-      verificationStatus: 'APPROVED',
-      isOpen: true,
-      products: [
-        { name: 'Clorot Janur Khas Purworejo (Isi 10)', categoryName: 'Oleh-Oleh', description: 'Kue tradisional kenyal manis gula merah bungkus janur', priceRp: 25000 },
-        { name: 'Geblek Hangat Gurih (1 Porsi)', categoryName: 'Oleh-Oleh', description: 'Digoreng dadakan + sambal kecap cabai rawit', priceRp: 12000 },
-        { name: 'Kue Lompong Isi Kacang (Isi 6)', categoryName: 'Oleh-Oleh', description: 'Kue lompong hitam lembut khas Kutoarjo-Purworejo', priceRp: 22000 },
-      ],
-    },
-    {
-      email: 'pending.warung@puro.id',
-      ownerName: 'Pak Slamet Widodo',
-      phone: '6281322001009',
-      isReviewerDemo: false,
-      slug: 'sate-winong-pak-slamet',
-      name: 'Sate Winong Pak Slamet',
-      category: 'FOOD_BEVERAGE',
-      description: 'Sate kambing empuk khas Winong Kemiri (menunggu verifikasi KYC).',
-      address: 'Jl. Jenderal Sudirman No. 102, Purworejo',
-      zoneCode: 'PWR_KOTA',
-      lat: -7.711,
-      lng: 110.006,
-      bankCode: 'BRI',
-      bankAccountNumber: '004201099001122',
-      bankAccountName: 'Slamet Widodo',
-      verificationStatus: 'PENDING_VERIFICATION',
-      isOpen: false,
-      products: [],
-    },
-  ];
-
-  for (const m of starterMerchants) {
-    const user = await prisma.user.upsert({
-      where: { email: m.email },
-      update: {},
-      create: {
-        email: m.email,
-        passwordHash: demoPasswordHash,
-        fullName: m.ownerName,
-        phone: m.phone,
-        phoneVerifiedAt: new Date(),
-        roles: ['MERCHANT'],
-        status: 'ACTIVE',
-        isReviewerDemo: m.isReviewerDemo,
-      },
-    });
-
-    const merchant = await prisma.merchant.upsert({
-      where: { slug: m.slug },
-      update: {},
-      create: {
-        userId: user.id,
-        zoneId: `zone_${m.zoneCode.toLowerCase()}`,
-        name: m.name,
-        slug: m.slug,
-        category: m.category,
-        description: m.description,
-        phone: m.phone,
-        address: m.address,
-        lat: m.lat,
-        lng: m.lng,
-        ktpObjectKey: `kyc/merchants/${m.slug}/ktp.jpg`,
-        storefrontObjectKey: `kyc/merchants/${m.slug}/storefront.jpg`,
-        bankCode: m.bankCode,
-        bankAccountNumber: m.bankAccountNumber,
-        bankAccountName: m.bankAccountName,
-        verificationStatus: m.verificationStatus,
-        verifiedAt: m.verificationStatus === 'APPROVED' ? new Date() : null,
-        isOpen: m.isOpen,
-        supportsSelfPickup: true,
-        ratingAvg: 4.8,
-        ratingCount: 38,
-      },
-    });
-
-    await prisma.wallet.upsert({
-      where: { merchantId: merchant.id },
-      update: {},
-      create: {
-        ownerType: 'MERCHANT',
-        merchantId: merchant.id,
-        pendingBalanceRp: m.isReviewerDemo ? 158000 : 45000,
-        availableBalanceRp: m.isReviewerDemo ? 285000 : 120000,
-        depositBalanceRp: 0,
-      },
-    });
-
-    const existingProductCount = await prisma.product.count({
-      where: { merchantId: merchant.id },
-    });
-    if (existingProductCount === 0 && m.products.length > 0) {
-      await prisma.product.createMany({
-        data: m.products.map((p, idx) => ({
-          merchantId: merchant.id,
-          name: p.name,
-          categoryName: p.categoryName,
-          description: p.description,
-          priceRp: p.priceRp,
-          isAvailable: true,
-          sortOrder: idx,
-        })),
-      });
-    }
-  }
-
-  // 6. Drivers (including Reviewer Driver + 1 additional active driver + 1 pending KYC driver)
-  const starterDrivers: Array<{
-    email: string;
-    fullName: string;
-    phone: string;
-    isReviewerDemo: boolean;
-    vehicleBrand: string;
-    vehiclePlate: string;
-    vehicleColor: string;
-    bankCode: string;
-    bankAccountNumber: string;
-    verificationStatus: 'APPROVED' | 'PENDING_VERIFICATION';
-    isOnline: boolean;
-    lat: number;
-    lng: number;
-  }> = [
-    {
-      email: 'reviewer.driver@puro.id',
-      fullName: 'Mas Budi Santoso',
-      phone: '6281100000003',
-      isReviewerDemo: true,
-      vehicleBrand: 'Honda Beat Street',
-      vehiclePlate: 'AA 4821 CV',
-      vehicleColor: 'Hitam',
-      bankCode: 'BRI',
-      bankAccountNumber: '004201077889900',
-      verificationStatus: 'APPROVED',
-      isOnline: true,
-      lat: -7.7134,
-      lng: 110.0079,
-    },
-    {
-      email: 'arif.driver@puro.id',
-      fullName: 'Mas Arif Kurniawan',
-      phone: '6281322002002',
-      isReviewerDemo: false,
-      vehicleBrand: 'Yamaha Mio M3',
-      vehiclePlate: 'AA 2910 PC',
-      vehicleColor: 'Biru',
-      bankCode: 'BCA',
-      bankAccountNumber: '2340887766',
-      verificationStatus: 'APPROVED',
-      isOnline: true,
-      lat: -7.7178,
-      lng: 109.921,
-    },
-    {
-      email: 'pending.driver@puro.id',
-      fullName: 'Mas Wahyu Hidayat',
-      phone: '6281322002009',
-      isReviewerDemo: false,
-      vehicleBrand: 'Honda Vario 125',
-      vehiclePlate: 'AA 6102 WV',
-      vehicleColor: 'Merah',
-      bankCode: 'DANA',
-      bankAccountNumber: '081322002009',
-      verificationStatus: 'PENDING_VERIFICATION',
-      isOnline: false,
-      lat: -7.721,
-      lng: 109.972,
-    },
-  ];
-
-  for (const d of starterDrivers) {
-    const user = await prisma.user.upsert({
-      where: { email: d.email },
-      update: {},
-      create: {
-        email: d.email,
-        passwordHash: demoPasswordHash,
-        fullName: d.fullName,
-        phone: d.phone,
-        phoneVerifiedAt: new Date(),
-        roles: ['DRIVER'],
-        status: 'ACTIVE',
-        isReviewerDemo: d.isReviewerDemo,
-      },
-    });
-
-    const driver = await prisma.driver.upsert({
-      where: { vehiclePlate: d.vehiclePlate },
-      update: {},
-      create: {
-        userId: user.id,
-        vehicleBrand: d.vehicleBrand,
-        vehiclePlate: d.vehiclePlate,
-        vehicleColor: d.vehicleColor,
-        ktpObjectKey: `kyc/drivers/${d.vehiclePlate.replace(/\s+/g, '_')}/ktp.jpg`,
-        selfieKtpObjectKey: `kyc/drivers/${d.vehiclePlate.replace(/\s+/g, '_')}/selfie.jpg`,
-        simCObjectKey: `kyc/drivers/${d.vehiclePlate.replace(/\s+/g, '_')}/simc.jpg`,
-        stnkObjectKey: `kyc/drivers/${d.vehiclePlate.replace(/\s+/g, '_')}/stnk.jpg`,
-        vehiclePhotoObjectKey: `kyc/drivers/${d.vehiclePlate.replace(/\s+/g, '_')}/vehicle.jpg`,
-        bankCode: d.bankCode,
-        bankAccountNumber: d.bankAccountNumber,
-        bankAccountName: d.fullName,
-        verificationStatus: d.verificationStatus,
-        verifiedAt: d.verificationStatus === 'APPROVED' ? new Date() : null,
-        isOnline: d.isOnline,
-        lastLat: d.lat,
-        lastLng: d.lng,
-        lastLocationAt: new Date(),
-        ratingAvg: 4.9,
-        ratingCount: 64,
-        totalCompletedOrder: 64,
-      },
-    });
-
-    await prisma.wallet.upsert({
-      where: { driverId: driver.id },
-      update: {},
-      create: {
-        ownerType: 'DRIVER',
-        driverId: driver.id,
-        pendingBalanceRp: d.isReviewerDemo ? 57600 : 18000,
-        availableBalanceRp: d.isReviewerDemo ? 144000 : 95000,
-        depositBalanceRp: d.isReviewerDemo ? 42000 : 30000,
-      },
-    });
-  }
-
-  // 7. Settlement Batch awal (DRAFT siap konfirmasi di Admin)
-  await prisma.settlementBatch.upsert({
-    where: { batchCode: 'STL-PURO-INIT-01' },
+  // 5. Akun Reviewer Google Play untuk PuroMitra (tidak ada resto dummy di katalog publik)
+  const reviewerMitraUser = await prisma.user.upsert({
+    where: { email: 'reviewer.mitra@puro.id' },
     update: {},
     create: {
-      batchCode: 'STL-PURO-INIT-01',
-      midtransPayoutRef: 'MAP-SETTLE-2026-01',
-      totalGrossRp: 245000,
-      totalMidtransFeeRp: 0,
-      totalNetReceivedRp: 245000,
-      releasedMerchantRp: 158000,
-      releasedDriverRp: 57600,
-      status: 'DRAFT',
-      notes: 'Batch kliring Midtrans QRIS siap konfirmasi Admin',
+      email: 'reviewer.mitra@puro.id',
+      passwordHash: demoPasswordHash,
+      fullName: 'Google Play Reviewer (PuroMitra)',
+      phone: '6281100000002',
+      phoneVerifiedAt: new Date(),
+      roles: ['MERCHANT'],
+      status: 'ACTIVE',
+      isReviewerDemo: true,
     },
   });
 
-  // 8. Promo Banners awal
+  const reviewerMerchant = await prisma.merchant.upsert({
+    where: { slug: 'puro-mitra-reviewer' },
+    update: {},
+    create: {
+      userId: reviewerMitraUser.id,
+      zoneId: 'zone_pwr_kota',
+      name: 'Toko Reviewer PuroMitra',
+      slug: 'puro-mitra-reviewer',
+      category: 'FOOD_BEVERAGE',
+      description: 'Akun resmi khusus pengujian Google Play Store.',
+      phone: '6281100000002',
+      address: 'Alun-Alun Purworejo, Kec. Purworejo',
+      lat: -7.7139,
+      lng: 110.0085,
+      ktpObjectKey: 'kyc/merchants/puro-mitra-reviewer/ktp.jpg',
+      storefrontObjectKey: 'kyc/merchants/puro-mitra-reviewer/storefront.jpg',
+      bankCode: 'BRI',
+      bankAccountNumber: '000000000000000',
+      bankAccountName: 'Puro Reviewer',
+      verificationStatus: 'APPROVED',
+      verifiedAt: new Date(),
+      isOpen: false,
+      supportsSelfPickup: true,
+      ratingAvg: 5.0,
+      ratingCount: 0,
+    },
+  });
+
+  await prisma.wallet.upsert({
+    where: { merchantId: reviewerMerchant.id },
+    update: {},
+    create: {
+      ownerType: 'MERCHANT',
+      merchantId: reviewerMerchant.id,
+      pendingBalanceRp: 0,
+      availableBalanceRp: 0,
+      depositBalanceRp: 0,
+    },
+  });
+
+  // 6. Akun Reviewer Google Play untuk PuroDriver (tanpa driver dummy lain)
+  const reviewerDriverUser = await prisma.user.upsert({
+    where: { email: 'reviewer.driver@puro.id' },
+    update: {},
+    create: {
+      email: 'reviewer.driver@puro.id',
+      passwordHash: demoPasswordHash,
+      fullName: 'Google Play Reviewer (PuroDriver)',
+      phone: '6281100000003',
+      phoneVerifiedAt: new Date(),
+      roles: ['DRIVER'],
+      status: 'ACTIVE',
+      isReviewerDemo: true,
+    },
+  });
+
+  const reviewerDriver = await prisma.driver.upsert({
+    where: { vehiclePlate: 'AA 0001 PR' },
+    update: {},
+    create: {
+      userId: reviewerDriverUser.id,
+      vehicleBrand: 'Motor Operasional Puro',
+      vehiclePlate: 'AA 0001 PR',
+      vehicleColor: 'Hijau',
+      ktpObjectKey: 'kyc/drivers/reviewer/ktp.jpg',
+      selfieKtpObjectKey: 'kyc/drivers/reviewer/selfie.jpg',
+      simCObjectKey: 'kyc/drivers/reviewer/simc.jpg',
+      stnkObjectKey: 'kyc/drivers/reviewer/stnk.jpg',
+      vehiclePhotoObjectKey: 'kyc/drivers/reviewer/vehicle.jpg',
+      bankCode: 'BRI',
+      bankAccountNumber: '000000000000000',
+      bankAccountName: 'Puro Reviewer',
+      verificationStatus: 'APPROVED',
+      verifiedAt: new Date(),
+      isOnline: false,
+      lastLat: -7.7139,
+      lastLng: 110.0085,
+      lastLocationAt: new Date(),
+      ratingAvg: 5.0,
+      ratingCount: 0,
+      totalCompletedOrder: 0,
+    },
+  });
+
+  await prisma.wallet.upsert({
+    where: { driverId: reviewerDriver.id },
+    update: {},
+    create: {
+      ownerType: 'DRIVER',
+      driverId: reviewerDriver.id,
+      pendingBalanceRp: 0,
+      availableBalanceRp: 0,
+      depositBalanceRp: 0,
+    },
+  });
+
+  // 7. Promo Banners awal (murni promo Puro — tanpa nama resto dummy)
   const existingPromoCount = await prisma.promoBanner.count();
   if (existingPromoCount === 0) {
     await prisma.promoBanner.createMany({
@@ -537,6 +298,13 @@ export async function seedPuroDatabase(prisma: PrismaClient): Promise<void> {
           linkUrl: '#unduh',
           isActive: true,
           sortOrder: 2,
+        },
+        {
+          title: 'KIRIMCEPAT — PuroKirim Kurir Instan Se-Purworejo Maks 12 km',
+          imageUrl: '/brand/feature-graphic-puro.png',
+          linkUrl: '#unduh',
+          isActive: true,
+          sortOrder: 3,
         },
       ],
     });

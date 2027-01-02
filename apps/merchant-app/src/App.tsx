@@ -1,19 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { createPuroApiClient, type ApiAuthUserDto } from '@puro/shared';
+import {
+  createPuroApiClient,
+  type ApiAuthUserDto,
+  type ApiMerchantDto,
+} from '@puro/shared';
 import {
   SoftyPopBadge,
   SoftyPressable,
   SoftyScreenTransition,
 } from './components/SoftyMotion';
 import {
-  INITIAL_CATALOG,
-  INITIAL_LEDGER,
-  INITIAL_MERCHANT_ORDERS,
+  DEFAULT_PRODUCT_IMAGE_URL,
   INITIAL_NOTIFICATIONS,
   INITIAL_OPERATIONAL_HOURS,
   type CatalogProduct,
@@ -78,6 +80,7 @@ function MerchantAppShell() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<ApiAuthUserDto | null>(null);
+  const [merchantProfile, setMerchantProfile] = useState<ApiMerchantDto | null>(null);
   const [route, setRoute] = useState<Route>('LOGIN');
   const [chatMode, setChatMode] = useState<'BUYER' | 'CS'>('BUYER');
   const [storeOpen, setStoreOpen] = useState(true);
@@ -100,6 +103,7 @@ function MerchantAppShell() {
         api.getMerchantProducts(),
         api.getMerchantWallet(),
       ]);
+      setMerchantProfile(profile);
       setStoreOpen(profile.isOpen);
       setPendingRp(walletRes.wallet.pendingBalanceRp);
       setAvailableRp(walletRes.wallet.availableBalanceRp);
@@ -126,7 +130,7 @@ function MerchantAppShell() {
           available: p.available,
           selfPickupEnabled: true,
           soldToday: p.soldToday,
-          imageUrl: p.imageUrl ?? INITIAL_CATALOG[0]!.imageUrl,
+          imageUrl: p.imageUrl ?? DEFAULT_PRODUCT_IMAGE_URL,
         })),
       );
       setOrders(
@@ -182,7 +186,54 @@ function MerchantAppShell() {
   useEffect(() => {
     if (!currentUser) return;
     void syncMerchantLive();
+    const pollId = setInterval(() => {
+      void syncMerchantLive();
+    }, 15_000);
+    return () => clearInterval(pollId);
   }, [currentUser, syncMerchantLive]);
+
+  const clearMerchantSession = useCallback(async () => {
+    tokenRef.current = null;
+    await AsyncStorage.removeItem(MERCHANT_TOKEN_KEY).catch(() => {});
+    setCurrentUser(null);
+    setMerchantProfile(null);
+    setOrders([]);
+    setCatalog([]);
+    setLedger([]);
+    setPendingRp(0);
+    setAvailableRp(0);
+    setAuthError(null);
+    setRoute('LOGIN');
+  }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (route === 'ORDERS' || route === 'LOGIN') return false;
+      if (route === 'CATALOG' || route === 'WALLET' || route === 'SUPPORT') {
+        setRoute(currentUser ? 'ORDERS' : 'LOGIN');
+        return true;
+      }
+      if (route === 'REGISTER' || route === 'VERIFY_STATUS') {
+        setRoute('LOGIN');
+        return true;
+      }
+      if (route === 'HOURS') {
+        setRoute('REPORTS');
+        return true;
+      }
+      if (route === 'WITHDRAW') {
+        setRoute('WALLET');
+        return true;
+      }
+      if (route === 'ADD_PRODUCT') {
+        setRoute('CATALOG');
+        return true;
+      }
+      setRoute(currentUser ? 'ORDERS' : 'LOGIN');
+      return true;
+    });
+    return () => sub.remove();
+  }, [route, currentUser]);
 
   const handleMerchantLogin = async (email: string, password: string) => {
     setAuthLoading(true);
@@ -217,10 +268,41 @@ function MerchantAppShell() {
 
   const incomingCount = orders.filter((o) => o.status === 'WAITING_MERCHANT').length;
   const unreadNotif = notifications.filter((n) => n.unread).length;
-  const selectedOrder = orders.find((o) => o.id === selectedOrderId) ?? orders[0] ?? INITIAL_MERCHANT_ORDERS[0]!;
+  const selectedOrder = orders.find((o) => o.id === selectedOrderId) ?? orders[0] ?? null;
 
   const showBottomTabs =
-    route === 'ORDERS' || route === 'CATALOG' || route === 'WALLET' || route === 'SUPPORT';
+    Boolean(currentUser) &&
+    (route === 'ORDERS' || route === 'CATALOG' || route === 'WALLET' || route === 'SUPPORT');
+
+  const storeName = merchantProfile?.name ?? 'Mitra UMKM Puro';
+  const storeAddress = merchantProfile?.address ?? 'Purworejo';
+  const bankLabel = merchantProfile?.bankCode
+    ? `${merchantProfile.bankCode} •••• ${(merchantProfile.bankAccountNumber ?? '').slice(-4)}`
+    : 'Rekening Terdaftar';
+  const bankOwner = merchantProfile?.bankAccountName ?? merchantProfile?.owner ?? currentUser?.fullName ?? 'Pemilik Toko';
+  const bankSummary = `${bankLabel} · a.n. ${bankOwner}`;
+
+  const handleMarkOrderReady = async (id: string) => {
+    const code = orders.find((o) => o.id === id)?.code ?? id;
+    try {
+      const updated = await api.markMerchantOrderReady(code);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === id
+            ? { ...o, status: updated.status, pickupPin: updated.pickupPin ?? o.pickupPin }
+            : o,
+        ),
+      );
+      Alert.alert(
+        'Pesanan Siap',
+        updated.fulfillmentType === 'SELF_PICKUP'
+          ? 'Pembeli sudah menerima notifikasi untuk mengambil pesanan dengan PIN 4-digit.'
+          : 'Sistem sedang mencarikan driver PuroDriver terdekat.',
+      );
+    } catch (err) {
+      Alert.alert('Gagal Memperbarui Status', (err as Error).message || 'Coba lagi.');
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -230,11 +312,17 @@ function MerchantAppShell() {
       {route === 'ORDERS' && (
         <DashboardOrdersScreen
           storeOpen={storeOpen}
+          storeName={merchantProfile?.name ?? 'PuroMitra Live'}
+          storeDistrict={merchantProfile?.district ?? 'Purworejo Kota'}
+          storeRating={merchantProfile?.rating ?? 4.9}
           orders={orders}
           unreadNotif={unreadNotif}
           onToggleStore={(next) => {
             setStoreOpen(next);
-            void api.toggleMerchantOpen(next, 'm-1').catch(() => {});
+            void api.toggleMerchantOpen(next).catch((err: Error) => {
+              setStoreOpen(!next);
+              Alert.alert('Gagal Ubah Status Toko', err.message || 'Periksa koneksi internet.');
+            });
           }}
           onOpenNotifications={() => setRoute('NOTIFICATIONS')}
           onOpenReports={() => setRoute('REPORTS')}
@@ -243,32 +331,44 @@ function MerchantAppShell() {
             setRoute('ORDER_DETAIL');
           }}
           onAcceptOrder={(id) => {
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: 'MERCHANT_PREPARING' } : o)),
-            );
-            const code = orders.find((o) => o.id === id)?.code ?? id;
-            void api.acceptMerchantOrder(code).catch(() => {});
-            Alert.alert('Pesanan Diterima', 'Sistem otomatis mencari driver Purworejo terdekat.');
+            const target = orders.find((o) => o.id === id);
+            const code = target?.code ?? id;
+            void api
+              .acceptMerchantOrder(code)
+              .then((updated) => {
+                setOrders((prev) =>
+                  prev.map((o) => (o.id === id ? { ...o, status: updated.status } : o)),
+                );
+                Alert.alert(
+                  'Pesanan Diterima',
+                  updated.fulfillmentType === 'SELF_PICKUP'
+                    ? 'Pesanan Self-Pickup masuk tahap disiapkan.'
+                    : 'Pesanan masuk tahap disiapkan sebelum dijemput driver.',
+                );
+              })
+              .catch((err: Error) => {
+                Alert.alert('Gagal Menerima Pesanan', err.message || 'Coba lagi.');
+              });
           }}
           onRejectOrder={(id, reason) => {
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: 'CANCELLED' } : o)),
-            );
             const code = orders.find((o) => o.id === id)?.code ?? id;
-            void api.rejectMerchantOrder(code, reason).catch(() => {});
-            Alert.alert('Pesanan Ditolak', `Alasan "${reason}" dikirim ke pembeli.`);
+            void api
+              .rejectMerchantOrder(code, reason)
+              .then((updated) => {
+                setOrders((prev) =>
+                  prev.map((o) => (o.id === id ? { ...o, status: updated.status } : o)),
+                );
+                Alert.alert('Pesanan Ditolak', `Alasan "${reason}" dikirim ke pembeli.`);
+              })
+              .catch((err: Error) => {
+                Alert.alert('Gagal Menolak Pesanan', err.message || 'Coba lagi.');
+              });
           }}
-          onMarkReady={(id) => {
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)),
-            );
-            const code = orders.find((o) => o.id === id)?.code ?? id;
-            void api.markMerchantOrderReady(code).catch(() => {});
-          }}
+          onMarkReady={(id) => void handleMarkOrderReady(id)}
         />
       )}
 
-      {route === 'ORDER_DETAIL' && (
+      {route === 'ORDER_DETAIL' && selectedOrder && (
         <OrderDetailScreen
           order={selectedOrder}
           onBack={() => setRoute('ORDERS')}
@@ -276,47 +376,44 @@ function MerchantAppShell() {
             setChatMode('BUYER');
             setRoute('CHAT');
           }}
-          onMarkReady={(id) => {
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)),
-            );
-          }}
-          onConfirmSelfPickupPin={(id) => {
-            const target = orders.find((o) => o.id === id);
-            setOrders((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, status: 'COMPLETED' } : o)),
-            );
-            if (target) {
-              setPendingRp((p) => p + target.netRp);
-              setLedger((prev) => [
-                {
-                  id: `l-${Date.now()}`,
-                  title: `Order ${target.code} (Self-Pickup)`,
-                  subtitle: `Kotor ${formatRp(target.grossRp)} − 5% komisi`,
-                  amountRp: target.netRp,
-                  bucket: 'PENDING',
-                  badge: 'Pending · Kliring H+1–H+2',
-                },
-                ...prev,
-              ]);
-            }
-            Alert.alert(
-              'Serah Terima Selesai',
-              'PIN 4-digit valid! Pendapatan bersih (95%) langsung tercatat di Saldo Tertahan (Pending).',
-            );
-            setRoute('ORDERS');
+          onMarkReady={(id) => void handleMarkOrderReady(id)}
+          onConfirmSelfPickupPin={(id, pin) => {
+            const code = orders.find((o) => o.id === id)?.code ?? id;
+            void api
+              .verifyMerchantPickupPin(code, pin)
+              .then(() => {
+                Alert.alert(
+                  'Serah Terima Selesai',
+                  'PIN 4-digit terverifikasi! Pendapatan bersih (95%) tercatat di Saldo Tertahan (Pending).',
+                );
+                void syncMerchantLive();
+                setRoute('ORDERS');
+              })
+              .catch((err: Error) => {
+                Alert.alert('Verifikasi PIN Gagal', err.message || 'PIN tidak cocok.');
+              });
           }}
         />
       )}
 
       {route === 'CATALOG' && (
         <CatalogScreen
+          storeName={storeName}
           catalog={catalog}
-          onToggleStock={(id) =>
+          onToggleStock={(id) => {
+            const current = catalog.find((item) => item.id === id);
+            if (!current) return;
+            const nextAvail = !current.available;
             setCatalog((prev) =>
-              prev.map((item) => (item.id === id ? { ...item, available: !item.available } : item)),
-            )
-          }
+              prev.map((item) => (item.id === id ? { ...item, available: nextAvail } : item)),
+            );
+            void api.updateMerchantProduct(id, { available: nextAvail }).catch((err: Error) => {
+              setCatalog((prev) =>
+                prev.map((item) => (item.id === id ? { ...item, available: !nextAvail } : item)),
+              );
+              Alert.alert('Gagal Update Stok', err.message || 'Coba lagi.');
+            });
+          }}
           onOpenAddProduct={() => setRoute('ADD_PRODUCT')}
         />
       )}
@@ -325,14 +422,36 @@ function MerchantAppShell() {
         <AddProductScreen
           onBack={() => setRoute('CATALOG')}
           onSaveProduct={(prod) => {
-            setCatalog((prev) => [prod, ...prev]);
-            setRoute('CATALOG');
+            void api
+              .createMerchantProduct({
+                name: prod.name,
+                category: prod.category,
+                description: prod.description,
+                priceRp: prod.priceRp,
+              })
+              .then((saved) => {
+                setCatalog((prev) => [
+                  {
+                    ...prod,
+                    id: saved.id,
+                  },
+                  ...prev,
+                ]);
+                Alert.alert('Menu Tersimpan', `${saved.name} berhasil ditambahkan ke katalog.`);
+                setRoute('CATALOG');
+              })
+              .catch((err: Error) => {
+                Alert.alert('Gagal Menyimpan Menu', err.message || 'Periksa isian menu Anda.');
+              });
           }}
         />
       )}
 
       {route === 'WALLET' && (
         <WalletScreen
+          storeName={storeName}
+          storeAddress={storeAddress}
+          bankSummary={bankSummary}
           pendingRp={pendingRp}
           availableRp={availableRp}
           ledger={ledger}
@@ -343,48 +462,58 @@ function MerchantAppShell() {
       {route === 'WITHDRAW' && (
         <WithdrawScreen
           availableRp={availableRp}
+          bankLabel={bankLabel}
+          bankOwner={bankOwner}
           onBack={() => setRoute('WALLET')}
           onSubmitWithdraw={(amountRp) => {
-            setAvailableRp((a) => Math.max(0, a - amountRp));
             void api
-              .requestMerchantWithdraw(amountRp, `wd-m-${Date.now()}`, 'm-1')
-              .then((res) => setAvailableRp(res.wallet.availableBalanceRp))
-              .catch(() => {});
-            setLedger((prev) => [
-              {
-                id: `w-${Date.now()}`,
-                title: 'Permintaan Tarik ke BRI •••• 53-4',
-                subtitle: 'Masuk antrean Web Admin (BI-FAST)',
-                amountRp: -amountRp,
-                bucket: 'WITHDRAW',
-                badge: 'Diproses',
-              },
-              ...prev,
-            ]);
-            Alert.alert(
-              'Permintaan Withdraw Terkirim',
-              `${formatRp(amountRp)} diproses ke BRI •••• 53-4 maks 1×24 jam hari kerja.`,
-            );
-            setRoute('WALLET');
+              .requestMerchantWithdraw(amountRp, `wd-m-${Date.now()}`)
+              .then((res) => {
+                setAvailableRp(res.wallet.availableBalanceRp);
+                void syncMerchantLive();
+                Alert.alert(
+                  'Permintaan Withdraw Terkirim',
+                  `${formatRp(amountRp)} diproses ke ${bankSummary} maks 1×24 jam hari kerja.`,
+                );
+                setRoute('WALLET');
+              })
+              .catch((err: Error) => {
+                Alert.alert(
+                  'Permintaan Withdraw Gagal',
+                  err.message || 'Pastikan Saldo Siap Tarik mencukupi.',
+                );
+              });
           }}
         />
       )}
 
       {route === 'REPORTS' && (
         <ReportsAndSettingsScreen
+          orders={orders}
+          catalog={catalog}
+          bankSummary={bankSummary}
           onBack={() => setRoute('ORDERS')}
           onOpenOperationalHours={() => setRoute('HOURS')}
-          onLogout={() => setRoute('LOGIN')}
+          onLogout={() => void clearMerchantSession()}
+          onDeleteAccount={() => {
+            void api
+              .deleteMyAccount()
+              .then(() => clearMerchantSession())
+              .catch((err: Error) => {
+                Alert.alert('Gagal Menghapus Akun', err.message || 'Pastikan tidak ada pesanan aktif.');
+              });
+          }}
         />
       )}
 
       {route === 'HOURS' && (
         <OperationalHoursScreen
+          storeName={storeName}
           schedule={schedule}
           onBack={() => setRoute('REPORTS')}
           onSaveSchedule={(next) => {
             setSchedule(next);
-            Alert.alert('Tersimpan', 'Jam operasional Warung Bu Siti berhasil diperbarui.');
+            Alert.alert('Tersimpan', `Jam operasional ${storeName} berhasil diperbarui.`);
             setRoute('REPORTS');
           }}
         />
@@ -413,7 +542,54 @@ function MerchantAppShell() {
       {route === 'CHAT' && (
         <ChatMitraScreen
           mode={chatMode}
-          onBack={() => setRoute(chatMode === 'BUYER' ? 'ORDER_DETAIL' : 'SUPPORT')}
+          orderCode={selectedOrder?.code}
+          customerName={selectedOrder?.customer}
+          orderSummary={selectedOrder?.itemsSummary}
+          orderAmountRp={selectedOrder?.grossRp}
+          onBack={() => setRoute(chatMode === 'BUYER' && selectedOrder ? 'ORDER_DETAIL' : 'SUPPORT')}
+          onFetchMessages={async () => {
+            if (chatMode === 'BUYER') {
+              if (!selectedOrder) return [];
+              const msgs = await api.getOrderChat(selectedOrder.id);
+              return msgs.map((m) => ({
+                id: m.id,
+                sender: (m.senderRole === 'MERCHANT' ? 'MERCHANT' : 'OTHER') as 'MERCHANT' | 'OTHER',
+                text: m.body,
+                time: new Date(m.createdAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+                read: true,
+              }));
+            }
+            const tickets = await api.getSupportTickets();
+            const latest = tickets[0];
+            if (!latest) return [];
+            return latest.messages.map((m) => ({
+              id: m.id,
+              sender: (m.from === 'USER' ? 'MERCHANT' : 'OTHER') as 'MERCHANT' | 'OTHER',
+              text: m.text,
+              time: m.time,
+              read: true,
+            }));
+          }}
+          onSendMessage={async (text) => {
+            if (chatMode === 'BUYER') {
+              if (!selectedOrder) return;
+              await api.sendOrderChat(selectedOrder.id, { body: text, senderRole: 'MERCHANT' });
+              return;
+            }
+            const tickets = await api.getSupportTickets();
+            const latest = tickets[0];
+            if (latest) {
+              await api.sendSupportMessage(latest.id, text, 'USER');
+            } else {
+              await api.createSupportTicket({
+                orderId: selectedOrder?.id,
+                category: 'MERCHANT_ISSUE',
+                priority: 'NORMAL',
+                subject: `Bantuan Mitra: ${storeName}`,
+                description: text.length >= 10 ? text : `${text} (via Chat CS Mitra)`,
+              });
+            }
+          }}
         />
       )}
 
@@ -430,12 +606,16 @@ function MerchantAppShell() {
       {route === 'REGISTER' && (
         <RegisterUmkmScreen
           onBack={() => setRoute('LOGIN')}
+          onCheckGeofence={(lat, lng) => api.checkGeofence(lat, lng)}
           onSubmitted={() => setRoute('VERIFY_STATUS')}
         />
       )}
 
       {route === 'VERIFY_STATUS' && (
-        <VerificationStatusScreen onEnterDashboard={() => setRoute('ORDERS')} />
+        <VerificationStatusScreen
+          storeName={storeName}
+          onEnterDashboard={() => setRoute(currentUser ? 'ORDERS' : 'LOGIN')}
+        />
       )}
       </SoftyScreenTransition>
 

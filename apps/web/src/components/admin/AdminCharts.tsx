@@ -5,6 +5,7 @@ import {
   PEAK_HOURS,
   REVENUE_30D,
   REVENUE_7D,
+  type LiveOrderRow,
   type RevenuePoint,
 } from './sandboxAdminData';
 
@@ -12,15 +13,35 @@ function rp(n: number): string {
   return `Rp${Math.round(n).toLocaleString('id-ID')}`;
 }
 
-export function AdminCharts() {
+export function AdminCharts({ orders = [] }: { orders?: LiveOrderRow[] }) {
   const [range, setRange] = useState<'7D' | '30D'>('7D');
   const data: RevenuePoint[] = range === '7D' ? REVENUE_7D : REVENUE_30D;
-  const [hoveredIdx, setHoveredIdx] = useState<number>(data.length - 2);
+  const [hoveredIdx, setHoveredIdx] = useState<number>(data.length - 1);
 
-  const maxGmv = Math.max(...data.map((d) => d.gmvK)) * 1.15;
+  const maxGmv = Math.max(1, ...data.map((d) => d.gmvK)) * 1.15;
   const activePoint: RevenuePoint =
     data[Math.min(hoveredIdx, data.length - 1)] ?? data[0]!;
-  const maxPeak = Math.max(...PEAK_HOURS.map((p) => p.orders));
+  const maxPeak = Math.max(1, ...PEAK_HOURS.map((p) => p.orders));
+
+  const totalOrders = orders.length;
+  const foodCount = orders.filter((o) => o.service === 'PuroFood').length;
+  const martCount = orders.filter((o) => o.service === 'PuroMart').length;
+  const kirimCount = orders.filter((o) => o.service === 'PuroKirim').length;
+  const pctOf = (n: number) => (totalOrders > 0 ? Math.round((n / totalOrders) * 100) : 0);
+  const foodPct = pctOf(foodCount);
+  const martPct = pctOf(martCount);
+  const kirimPct = pctOf(kirimCount);
+  const qrisCount = orders.filter((o) => o.payment === 'QRIS').length;
+  const codCount = orders.filter((o) => o.payment === 'COD').length;
+  const vaCount = orders.filter((o) => o.payment === 'VA').length;
+  const qrisPct = pctOf(qrisCount);
+  const codPct = pctOf(codCount);
+  const vaPct = pctOf(vaCount);
+  const nonCashPct = qrisPct + vaPct;
+  const circum = 276;
+  const foodDash = totalOrders > 0 ? Math.round((foodCount / totalOrders) * circum) : 0;
+  const martDash = totalOrders > 0 ? Math.round((martCount / totalOrders) * circum) : 0;
+  const kirimDash = totalOrders > 0 ? Math.round((kirimCount / totalOrders) * circum) : 0;
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -98,9 +119,9 @@ export function AdminCharts() {
                 const slotW = 500 / data.length;
                 const barW = Math.min(44, slotW * 0.46);
                 const x = 36 + idx * slotW + (slotW - barW) / 2;
-                const barH = Math.max(12, (pt.gmvK / maxGmv) * 145);
+                const barH = pt.gmvK > 0 ? Math.max(12, (pt.gmvK / maxGmv) * 145) : 6;
                 const y = 170 - barH;
-                const netH = Math.max(6, (pt.netK / maxGmv) * 145);
+                const netH = pt.netK > 0 ? Math.max(6, (pt.netK / maxGmv) * 145) : 0;
                 const selected = idx === Math.min(hoveredIdx, data.length - 1);
 
                 return (
@@ -176,54 +197,60 @@ export function AdminCharts() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
             <svg width={118} height={118} viewBox="0 0 120 120">
               <circle cx={60} cy={60} r={44} fill="none" stroke="#EAF7F0" strokeWidth={16} />
-              {/* PuroFood 64% */}
-              <circle
-                cx={60}
-                cy={60}
-                r={44}
-                fill="none"
-                stroke="#168A52"
-                strokeWidth={16}
-                strokeDasharray="177 276"
-                transform="rotate(-90 60 60)"
-              />
-              {/* PuroMart 24% */}
-              <circle
-                cx={60}
-                cy={60}
-                r={44}
-                fill="none"
-                stroke="#6D3BB3"
-                strokeWidth={16}
-                strokeDasharray="66 276"
-                strokeDashoffset={-177}
-                transform="rotate(-90 60 60)"
-              />
-              {/* PuroKirim 12% */}
-              <circle
-                cx={60}
-                cy={60}
-                r={44}
-                fill="none"
-                stroke="#F5B82E"
-                strokeWidth={16}
-                strokeDasharray="33 276"
-                strokeDashoffset={-243}
-                transform="rotate(-90 60 60)"
-              />
+              {/* PuroFood */}
+              {foodDash > 0 && (
+                <circle
+                  cx={60}
+                  cy={60}
+                  r={44}
+                  fill="none"
+                  stroke="#168A52"
+                  strokeWidth={16}
+                  strokeDasharray={`${foodDash} ${circum}`}
+                  transform="rotate(-90 60 60)"
+                />
+              )}
+              {/* PuroMart */}
+              {martDash > 0 && (
+                <circle
+                  cx={60}
+                  cy={60}
+                  r={44}
+                  fill="none"
+                  stroke="#6D3BB3"
+                  strokeWidth={16}
+                  strokeDasharray={`${martDash} ${circum}`}
+                  strokeDashoffset={-foodDash}
+                  transform="rotate(-90 60 60)"
+                />
+              )}
+              {/* PuroKirim */}
+              {kirimDash > 0 && (
+                <circle
+                  cx={60}
+                  cy={60}
+                  r={44}
+                  fill="none"
+                  stroke="#F5B82E"
+                  strokeWidth={16}
+                  strokeDasharray={`${kirimDash} ${circum}`}
+                  strokeDashoffset={-(foodDash + martDash)}
+                  transform="rotate(-90 60 60)"
+                />
+              )}
               <text x={60} y={56} textAnchor="middle" fontSize="16" fontWeight="800" fill="#101828">
-                453
+                {totalOrders}
               </text>
               <text x={60} y={72} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#667085">
-                Order/Mgg
+                Order Live
               </text>
             </svg>
 
             <div style={{ flex: 1, minWidth: 130, display: 'grid', gap: 8 }}>
               {[
-                { name: 'PuroFood', pct: '64%', color: '#168A52', val: '290 order' },
-                { name: 'PuroMart', pct: '24%', color: '#6D3BB3', val: '109 order' },
-                { name: 'PuroKirim', pct: '12%', color: '#F5B82E', val: '54 order' },
+                { name: 'PuroFood', pct: `${foodPct}%`, color: '#168A52', val: `${foodCount} order` },
+                { name: 'PuroMart', pct: `${martPct}%`, color: '#6D3BB3', val: `${martCount} order` },
+                { name: 'PuroKirim', pct: `${kirimPct}%`, color: '#F5B82E', val: `${kirimCount} order` },
               ].map((s) => (
                 <div
                   key={s.name}
@@ -252,18 +279,20 @@ export function AdminCharts() {
           {/* Payment Split Stacked Bar */}
           <div style={{ borderTop: '1px solid #EAECF0', paddingTop: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-              <span>Metode Bayar (Non-Tunai 84%)</span>
-              <span style={{ color: '#168A52' }}>QRIS Dominan</span>
+              <span>Metode Bayar (Non-Tunai {nonCashPct}%)</span>
+              <span style={{ color: '#168A52' }}>
+                {totalOrders > 0 ? 'Data Live' : 'Menunggu Transaksi'}
+              </span>
             </div>
-            <div style={{ display: 'flex', height: 10, borderRadius: 6, overflow: 'hidden', gap: 2 }}>
-              <div style={{ width: '78%', background: '#168A52' }} title="QRIS 78%" />
-              <div style={{ width: '16%', background: '#F5B82E' }} title="COD 16%" />
-              <div style={{ width: '6%', background: '#6D3BB3' }} title="VA 6%" />
+            <div style={{ display: 'flex', height: 10, borderRadius: 6, overflow: 'hidden', gap: 2, background: '#EDF2EF' }}>
+              <div style={{ width: `${qrisPct}%`, background: '#168A52' }} title={`QRIS ${qrisPct}%`} />
+              <div style={{ width: `${codPct}%`, background: '#F5B82E' }} title={`COD ${codPct}%`} />
+              <div style={{ width: `${vaPct}%`, background: '#6D3BB3' }} title={`VA ${vaPct}%`} />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#667085', marginTop: 6 }}>
-              <span>QRIS 78%</span>
-              <span>COD 16%</span>
-              <span>VA 6%</span>
+              <span>QRIS {qrisPct}%</span>
+              <span>COD {codPct}%</span>
+              <span>VA {vaPct}%</span>
             </div>
           </div>
         </div>
@@ -275,11 +304,11 @@ export function AdminCharts() {
           <div>
             <p className="admin-chart-eyebrow">JAM SIBUK HARIAN PURWOREJO</p>
             <h3 className="admin-card-title" style={{ margin: 0 }}>
-              Distribusi Order per Jam (Puncak 12:00 &amp; 18:00 WIB)
+              Distribusi Order per Jam
             </h3>
           </div>
-          <span className="admin-badge" style={{ background: '#FEF7E0', color: '#92400E', borderColor: '#FDE68A' }}>
-            Rekomendasi: Tambah 4 Driver shift 17:30–20:00
+          <span className="admin-badge" style={{ background: '#EAF7F0', color: '#146340', borderColor: '#BCE5CE' }}>
+            {totalOrders > 0 ? `${totalOrders} order tercatat` : 'Menunggu order live pertama'}
           </span>
         </div>
         <div className="admin-peak-grid">

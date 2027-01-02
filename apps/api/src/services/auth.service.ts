@@ -99,13 +99,20 @@ export async function verifyGoogleIdToken(idToken: string): Promise<{
     const data = (await res.json()) as {
       sub?: string;
       email?: string;
+      email_verified?: string | boolean;
       name?: string;
       picture?: string;
       aud?: string;
     };
     if (!data.sub || !data.email) return null;
+    if (data.email_verified !== 'true' && data.email_verified !== true) {
+      return null;
+    }
     const expectedClientId = process.env.GOOGLE_CLIENT_ID?.trim();
-    if (expectedClientId && data.aud && data.aud !== expectedClientId) {
+    if (process.env.NODE_ENV === 'production' && !expectedClientId) {
+      return null;
+    }
+    if (expectedClientId && data.aud !== expectedClientId) {
       return null;
     }
     return {

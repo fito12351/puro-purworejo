@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Dimensions,
   Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -8,13 +7,13 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  MERCHANTS,
   PROMO_SLIDES,
   type MerchantStore,
   type PromoSlide,
@@ -24,6 +23,7 @@ import { SoftyFadeIn, SoftyPressable, SoftyPulseDot } from '../components/SoftyM
 import { theme } from '../theme';
 
 interface Props {
+  merchants?: MerchantStore[];
   selectedAddress: SavedAddress;
   unreadNotifications: number;
   cartCount: number;
@@ -32,14 +32,15 @@ interface Props {
   onOpenSearch: (initialCategory?: string) => void;
   onSelectMerchant: (merchant: MerchantStore) => void;
   onOpenPuroKirim: () => void;
+  onOpenVoucher?: () => void;
 }
 
-const SCREEN_WIDTH = Dimensions.get('window').width;
-const SLIDE_WIDTH = Math.min(SCREEN_WIDTH, 430) - 32;
+const SLIDE_WIDTH = 360;
 
 const CATEGORY_CHIPS = ['Semua', 'Kuliner', 'Minuman', 'Oleh-Oleh', 'Sembako'] as const;
 
 export function HomeScreen({
+  merchants = [],
   selectedAddress,
   unreadNotifications,
   cartCount,
@@ -48,33 +49,43 @@ export function HomeScreen({
   onOpenSearch,
   onSelectMerchant,
   onOpenPuroKirim,
+  onOpenVoucher,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { width: screenWidth } = useWindowDimensions();
+  const slideWidth = Math.min(screenWidth, 430) - 32;
   const carouselRef = useRef<ScrollView>(null);
   const [activeSlide, setActiveSlide] = useState(0);
   const [activeCategory, setActiveCategory] = useState<string>('Semua');
 
   const filteredMerchants = useMemo(() => {
-    if (activeCategory === 'Semua') return MERCHANTS;
+    if (activeCategory === 'Semua') return merchants;
     if (activeCategory === 'Minuman') {
-      return MERCHANTS.filter(
+      return merchants.filter(
         (m) => m.category === 'Minuman' || m.tagline.toLowerCase().includes('dawet'),
       );
     }
-    return MERCHANTS.filter((m) => m.category === activeCategory);
-  }, [activeCategory]);
+    return merchants.filter((m) => m.category === activeCategory);
+  }, [activeCategory, merchants]);
 
   const handlePromoAction = (slide: PromoSlide) => {
     if (slide.action === 'PURO_KIRIM') {
       onOpenPuroKirim();
       return;
     }
-    const target = slide.action === 'MERCHANT_1' ? MERCHANTS[1] : MERCHANTS[0];
-    if (target) onSelectMerchant(target);
+    if (slide.action === 'VOUCHER') {
+      if (onOpenVoucher) {
+        onOpenVoucher();
+      } else {
+        onOpenSearch();
+      }
+      return;
+    }
+    onOpenSearch('Self-Pickup');
   };
 
   const handleCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const idx = Math.round(e.nativeEvent.contentOffset.x / (SLIDE_WIDTH + 12));
+    const idx = Math.round(e.nativeEvent.contentOffset.x / (slideWidth + 12));
     if (idx >= 0 && idx < PROMO_SLIDES.length) {
       setActiveSlide(idx);
     }
@@ -208,7 +219,7 @@ export function HomeScreen({
               </View>
               <View style={styles.bentoLargeBottom}>
                 <Text style={styles.bentoTitleLg}>PuroFood</Text>
-                <Text style={styles.bentoSub}>Kuliner &amp; jajanan · 120+ warung</Text>
+                <Text style={styles.bentoSub}>Kuliner &amp; jajanan UMKM lokal</Text>
               </View>
             </Pressable>
 
@@ -278,51 +289,68 @@ export function HomeScreen({
           </View>
 
           <View style={styles.merchantList}>
-            {filteredMerchants.map((merchant) => (
-              <Pressable
-                key={merchant.id}
-                style={styles.merchantCard}
-                onPress={() => onSelectMerchant(merchant)}
+            {filteredMerchants.length === 0 ? (
+              <View
+                style={[
+                  styles.merchantCard,
+                  { padding: 24, alignItems: 'center', gap: 8 },
+                ]}
               >
-                <View style={styles.merchantCoverWrap}>
-                  <Image source={{ uri: merchant.coverUrl }} style={styles.merchantCover} />
-                  <View style={styles.avatarRing}>
-                    <Image source={{ uri: merchant.avatarUrl }} style={styles.merchantAvatar} />
-                  </View>
-                  <View style={styles.ratingFloat}>
-                    <Ionicons name="star" size={12} color={theme.colors.accent} />
-                    <Text style={styles.ratingFloatText}>
-                      {merchant.rating.toFixed(1)} ({merchant.reviewCount})
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.merchantBody}>
-                  <Text style={styles.merchantName}>{merchant.name}</Text>
-                  <Text style={styles.merchantMeta} numberOfLines={1}>
-                    {merchant.tagline.split('&')[0]?.trim()} · {merchant.distanceKm} km ·{' '}
-                    {merchant.etaMins} mnt
-                  </Text>
-
-                  <View style={styles.badgeRow}>
-                    <View style={styles.badgeGreen}>
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={12}
-                        color={theme.colors.primaryDark}
-                      />
-                      <Text style={styles.badgeGreenText}>Harga Warung Asli</Text>
+                <Ionicons name="storefront-outline" size={30} color={theme.colors.textMuted} />
+                <Text style={styles.merchantName}>Belum ada warung buka saat ini</Text>
+                <Text
+                  style={[styles.merchantMeta, { textAlign: 'center', lineHeight: 18 }]}
+                >
+                  Mitra UMKM Purworejo yang sudah terdaftar dan buka akan langsung tampil di sini.
+                </Text>
+              </View>
+            ) : (
+              filteredMerchants.map((merchant) => (
+                <Pressable
+                  key={merchant.id}
+                  style={styles.merchantCard}
+                  onPress={() => onSelectMerchant(merchant)}
+                >
+                  <View style={styles.merchantCoverWrap}>
+                    <Image source={{ uri: merchant.coverUrl }} style={styles.merchantCover} />
+                    <View style={styles.avatarRing}>
+                      <Image source={{ uri: merchant.avatarUrl }} style={styles.merchantAvatar} />
                     </View>
-                    {merchant.selfPickup && (
-                      <View style={styles.badgePurple}>
-                        <Ionicons name="storefront" size={12} color={theme.colors.secondary} />
-                        <Text style={styles.badgePurpleText}>Bisa Self-Pickup</Text>
-                      </View>
-                    )}
+                    <View style={styles.ratingFloat}>
+                      <Ionicons name="star" size={12} color={theme.colors.accent} />
+                      <Text style={styles.ratingFloatText}>
+                        {merchant.rating.toFixed(1)} ({merchant.reviewCount})
+                      </Text>
+                    </View>
                   </View>
-                </View>
-              </Pressable>
-            ))}
+
+                  <View style={styles.merchantBody}>
+                    <Text style={styles.merchantName}>{merchant.name}</Text>
+                    <Text style={styles.merchantMeta} numberOfLines={1}>
+                      {merchant.tagline.split('&')[0]?.trim()} · {merchant.distanceKm} km ·{' '}
+                      {merchant.etaMins} mnt
+                    </Text>
+
+                    <View style={styles.badgeRow}>
+                      <View style={styles.badgeGreen}>
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={12}
+                          color={theme.colors.primaryDark}
+                        />
+                        <Text style={styles.badgeGreenText}>Harga Warung Asli</Text>
+                      </View>
+                      {merchant.selfPickup && (
+                        <View style={styles.badgePurple}>
+                          <Ionicons name="storefront" size={12} color={theme.colors.secondary} />
+                          <Text style={styles.badgePurpleText}>Bisa Self-Pickup</Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                </Pressable>
+              ))
+            )}
           </View>
         </View>
       </View>

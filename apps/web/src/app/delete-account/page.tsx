@@ -1,13 +1,56 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { createPuroApiClient, type UserRole } from '@puro/shared';
 
 export default function DeleteAccountPage() {
+  const api = useMemo(
+    () =>
+      createPuroApiClient({
+        baseUrl:
+          process.env.NEXT_PUBLIC_API_URL ??
+          (process.env.NODE_ENV === 'production'
+            ? 'https://puro-api-purworejo.vercel.app'
+            : 'http://localhost:4000'),
+      }),
+    [],
+  );
+
   const [submitted, setSubmitted] = useState(false);
+  const [ticketCode, setTicketCode] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [appName, setAppName] = useState('Puro (Pembeli)');
+  const [appName, setAppName] = useState<'Puro (Pembeli)' | 'PuroMitra (UMKM)' | 'PuroDriver (Driver)'>('Puro (Pembeli)');
+
+  const roleFromApp = (): UserRole => {
+    if (appName === 'PuroMitra (UMKM)') return 'MERCHANT';
+    if (appName === 'PuroDriver (Driver)') return 'DRIVER';
+    return 'BUYER';
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.submitPublicDeleteRequest({
+        identifier: email.trim(),
+        role: roleFromApp(),
+        reason: `Aplikasi: ${appName} · WA: ${phone.trim()}`,
+      });
+      setTicketCode(res.ticketCode);
+      setSubmitted(true);
+    } catch (err) {
+      setErrorMsg(
+        (err as Error).message || 'Gagal mengirim permintaan ke server. Silakan coba beberapa saat lagi.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div style={{ background: 'var(--puro-surface-yellow)', minHeight: '100vh', padding: '40px 20px' }}>
@@ -50,26 +93,40 @@ export default function DeleteAccountPage() {
               padding: 24,
             }}
           >
-            <h2 style={{ marginTop: 0 }}>Permintaan Diterima</h2>
+            <h2 style={{ marginTop: 0 }}>Permintaan Diterima ({ticketCode ?? 'TERCATAT'})</h2>
             <p style={{ marginBottom: 0 }}>
-              Permintaan hapus akun untuk <strong>{email}</strong> ({appName}) telah dicatat. Tim CS
-              Puro akan mengirimkan konfirmasi verifikasi kepemilikan akun maksimal dalam 2 hari
-              kerja.
+              Permintaan hapus akun untuk <strong>{email}</strong> ({appName}) telah dicatat resmi di
+              sistem Puro. Tim CS Puro akan mengirimkan konfirmasi verifikasi kepemilikan akun maksimal
+              dalam 1–2 hari kerja.
             </p>
           </div>
         ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSubmitted(true);
-            }}
-            style={{ display: 'grid', gap: 16 }}
-          >
+          <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'grid', gap: 16 }}>
+            {errorMsg && (
+              <div
+                style={{
+                  background: '#FFE4E6',
+                  border: '2px solid #E11D48',
+                  borderRadius: 12,
+                  padding: '10px 14px',
+                  color: '#9F1239',
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                }}
+              >
+                {errorMsg}
+              </div>
+            )}
+
             <label style={{ display: 'grid', gap: 6, fontWeight: 800 }}>
               Aplikasi yang Digunakan
               <select
                 value={appName}
-                onChange={(e) => setAppName(e.target.value)}
+                onChange={(e) =>
+                  setAppName(
+                    e.target.value as 'Puro (Pembeli)' | 'PuroMitra (UMKM)' | 'PuroDriver (Driver)',
+                  )
+                }
                 style={{
                   padding: '12px 14px',
                   borderRadius: 14,
@@ -78,9 +135,9 @@ export default function DeleteAccountPage() {
                   fontSize: 15,
                 }}
               >
-                <option>Puro (Pembeli)</option>
-                <option>PuroMitra (UMKM)</option>
-                <option>PuroDriver (Driver)</option>
+                <option value="Puro (Pembeli)">Puro (Pembeli)</option>
+                <option value="PuroMitra (UMKM)">PuroMitra (UMKM)</option>
+                <option value="PuroDriver (Driver)">PuroDriver (Driver)</option>
               </select>
             </label>
 
@@ -122,6 +179,7 @@ export default function DeleteAccountPage() {
 
             <button
               type="submit"
+              disabled={submitting}
               className="softy-btn"
               style={{
                 background: 'var(--puro-danger)',
@@ -129,9 +187,10 @@ export default function DeleteAccountPage() {
                 padding: '13px 24px',
                 fontSize: 16,
                 justifySelf: 'start',
+                opacity: submitting ? 0.65 : 1,
               }}
             >
-              Ajukan Penghapusan Akun Permanen
+              {submitting ? 'Mengirim Permintaan...' : 'Ajukan Penghapusan Akun Permanen'}
             </button>
           </form>
         )}

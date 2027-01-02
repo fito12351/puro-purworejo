@@ -18,11 +18,13 @@
     "@react-native/js-polyfills": "0.79.6",
     "expo": "~53.0.27",
     "expo-linear-gradient": "~14.1.5",
+    "expo-location": "~18.1.6",
     "expo-status-bar": "~2.2.3",
     "react": "19.0.0",
     "react-native": "0.79.6",
     "react-native-safe-area-context": "5.4.0",
     "react-native-svg": "15.11.2",
+    "react-native-webview": "13.13.5",
     "socket.io-client": "^4.8.1"
   },
   "devDependencies": {

@@ -1,7 +1,13 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  fetchOsrmRoute,
+  PURWOREJO_CENTER,
+  type LatLng,
+  type LeafletMarkerSpec,
+} from '@puro/shared';
+import { LeafletMapView } from './LeafletMapView';
 import { theme } from '../theme';
 
 interface Props {
@@ -10,108 +16,105 @@ interface Props {
   merchantName: string;
   etaMins: number;
   distanceKm: number;
+  merchantCoord?: LatLng;
+  buyerCoord?: LatLng;
+  driverCoord?: LatLng | null;
 }
 
-const DRIVER_POINTS = [
-  { x: 256, y: 68 },
-  { x: 242, y: 108 },
-  { x: 172, y: 138 },
-  { x: 86, y: 186 },
-];
+const DEFAULT_MERCHANT_COORD: LatLng = { lat: -7.7118, lng: 110.0112 }; // Dekat Alun-Alun Purworejo
+const DEFAULT_BUYER_COORD: LatLng = { lat: -7.7185, lng: 110.0028 }; // Sindurjan / Jl. A. Yani
 
-export function PurworejoLiveMap({ stepIndex, merchantName, etaMins, distanceKm }: Props) {
+export function PurworejoLiveMap({
+  stepIndex,
+  merchantName,
+  etaMins,
+  distanceKm,
+  merchantCoord = DEFAULT_MERCHANT_COORD,
+  buyerCoord = DEFAULT_BUYER_COORD,
+  driverCoord,
+}: Props) {
   const clamped = Math.max(0, Math.min(3, stepIndex));
-  const driverPos = DRIVER_POINTS[clamped] ?? DRIVER_POINTS[0]!;
+  const [routeCoords, setRouteCoords] = useState<Array<[number, number]>>([
+    [merchantCoord.lat, merchantCoord.lng],
+    [buyerCoord.lat, buyerCoord.lng],
+  ]);
+  const [liveDistKm, setLiveDistKm] = useState(distanceKm);
+  const [liveEtaMins, setLiveEtaMins] = useState(etaMins);
+
+  useEffect(() => {
+    let active = true;
+    void fetchOsrmRoute(merchantCoord, buyerCoord, { timeoutMs: 3200 }).then((res) => {
+      if (!active) return;
+      setRouteCoords(res.coordinates);
+      setLiveDistKm(Number((res.distanceMeters / 1000).toFixed(1)));
+      setLiveEtaMins(Math.max(3, Math.round(res.durationSeconds / 60)));
+    });
+    return () => {
+      active = false;
+    };
+  }, [merchantCoord.lat, merchantCoord.lng, buyerCoord.lat, buyerCoord.lng]);
+
+  const computedDriverCoord = useMemo<LatLng>(() => {
+    if (driverCoord) return driverCoord;
+    if (routeCoords.length >= 2) {
+      const ratios = [0.05, 0.2, 0.62, 1];
+      const idx = Math.min(
+        routeCoords.length - 1,
+        Math.round((routeCoords.length - 1) * (ratios[clamped] ?? 0.5)),
+      );
+      const pt = routeCoords[idx]!;
+      return { lat: pt[0], lng: pt[1] };
+    }
+    return PURWOREJO_CENTER;
+  }, [driverCoord, routeCoords, clamped]);
+
+  const markers = useMemo<LeafletMarkerSpec[]>(
+    () => [
+      {
+        id: 'merchant',
+        lat: merchantCoord.lat,
+        lng: merchantCoord.lng,
+        label: merchantName.slice(0, 18),
+        role: 'merchant',
+      },
+      {
+        id: 'buyer',
+        lat: buyerCoord.lat,
+        lng: buyerCoord.lng,
+        label: 'Tujuan',
+        role: 'buyer',
+      },
+      {
+        id: 'driver',
+        lat: computedDriverCoord.lat,
+        lng: computedDriverCoord.lng,
+        label: clamped >= 3 ? 'Tiba' : 'Driver',
+        role: 'driver',
+        pulse: clamped < 3,
+      },
+    ],
+    [merchantCoord, buyerCoord, computedDriverCoord, merchantName, clamped],
+  );
 
   return (
     <View style={styles.mapWrap}>
-      <Svg width="100%" height="100%" viewBox="0 0 360 230" preserveAspectRatio="xMidYMid slice">
-        {/* Base Map Land */}
-        <Rect x="0" y="0" width="360" height="230" fill="#EFF4EE" />
+      <LeafletMapView
+        height={240}
+        center={computedDriverCoord}
+        zoom={15}
+        markers={markers}
+        routeCoords={routeCoords}
+        routeColor="#1F8A5B"
+        showWave1Zones
+        fitToBounds
+        showZoomControl={false}
+      />
 
-        {/* City Blocks */}
-        <Rect x="16" y="14" width="76" height="52" rx="8" fill="#E4ECE3" />
-        <Rect x="108" y="18" width="90" height="44" rx="8" fill="#E4ECE3" />
-        <Rect x="218" y="14" width="124" height="48" rx="8" fill="#E4ECE3" />
-        <Rect x="18" y="84" width="84" height="62" rx="8" fill="#E4ECE3" />
-        <Rect x="118" y="78" width="78" height="48" rx="10" fill="#D5EDD9" />
-        <Rect x="220" y="82" width="120" height="54" rx="8" fill="#E4ECE3" />
-        <Rect x="128" y="150" width="94" height="58" rx="8" fill="#E4ECE3" />
-        <Rect x="240" y="152" width="104" height="62" rx="8" fill="#E4ECE3" />
-
-        {/* Sungai Bogowonto */}
-        <Path
-          d="M 0 212 Q 95 198 188 182 T 360 156"
-          stroke="#B9DCF8"
-          strokeWidth="16"
-          fill="none"
-          strokeLinecap="round"
-        />
-
-        {/* Road Network */}
-        <Line x1="0" y1="70" x2="360" y2="70" stroke="#FFFFFF" strokeWidth="10" />
-        <Line x1="0" y1="138" x2="360" y2="138" stroke="#FFFFFF" strokeWidth="11" />
-        <Line x1="106" y1="0" x2="106" y2="230" stroke="#FFFFFF" strokeWidth="10" />
-        <Line x1="208" y1="0" x2="208" y2="230" stroke="#FFFFFF" strokeWidth="10" />
-        <Line x1="262" y1="0" x2="262" y2="230" stroke="#FFFFFF" strokeWidth="8" />
-
-        {/* Map Labels */}
-        <SvgText x="157" y="106" fill="#2A7A50" fontSize="9" fontWeight="700" textAnchor="middle">
-          ALUN-ALUN PWR
-        </SvgText>
-        <SvgText x="54" y="135" fill="#7D8C85" fontSize="8" fontWeight="600">
-          JL. A. YANI
-        </SvgText>
-        <SvgText x="278" y="67" fill="#7D8C85" fontSize="8" fontWeight="600">
-          JL. PEMUDA
-        </SvgText>
-
-        {/* Active Route Polyline */}
-        <Path
-          d="M 262 66 L 262 108 L 208 108 L 208 138 L 106 138 L 106 186 L 86 186"
-          stroke="#168A52"
-          strokeWidth="5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        <Path
-          d="M 262 66 L 262 108 L 208 108 L 208 138 L 106 138 L 106 186 L 86 186"
-          stroke="#5AD392"
-          strokeWidth="2"
-          strokeDasharray="6 6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-
-        {/* Merchant Pin */}
-        <G x={262} y={62}>
-          <Circle cx="0" cy="0" r="15" fill="#168A52" opacity="0.18" />
-          <Circle cx="0" cy="0" r="10" fill="#FFFFFF" stroke="#168A52" strokeWidth="2.5" />
-          <Circle cx="0" cy="0" r="4" fill="#168A52" />
-        </G>
-
-        {/* Buyer Home Pin */}
-        <G x={86} y={186}>
-          <Circle cx="0" cy="0" r="15" fill="#101828" opacity="0.14" />
-          <Circle cx="0" cy="0" r="10" fill="#101828" stroke="#FFFFFF" strokeWidth="2.5" />
-          <Circle cx="0" cy="0" r="3.5" fill="#FFFFFF" />
-        </G>
-
-        {/* Live Driver Marker */}
-        <G x={driverPos.x} y={driverPos.y}>
-          <Circle cx="0" cy="0" r="18" fill="#168A52" opacity="0.22" />
-          <Circle cx="0" cy="0" r="12" fill="#168A52" stroke="#FFFFFF" strokeWidth="2.5" />
-          <Circle cx="0" cy="0" r="4" fill="#F5B82E" />
-        </G>
-      </Svg>
-
-      {/* Floating ETA Pill (Modeled on Reference 3) */}
+      {/* Floating ETA Pill */}
       <View style={styles.etaPill}>
-        <Ionicons name="bicycle" size={14} color="#F5B82E" />
+        <Ionicons name="bicycle" size={14} color="#F6C945" />
         <Text style={styles.etaPillText}>
-          {clamped >= 3 ? 'Tiba di lokasi' : `${distanceKm.toFixed(1)} km · ${etaMins} mnt`}
+          {clamped >= 3 ? 'Tiba di lokasi' : `${liveDistKm.toFixed(1)} km · ${liveEtaMins} mnt`}
         </Text>
       </View>
 
@@ -129,32 +132,34 @@ export function PurworejoLiveMap({ stepIndex, merchantName, etaMins, distanceKm 
 const styles = StyleSheet.create({
   mapWrap: {
     width: '100%',
-    height: 230,
-    backgroundColor: '#EFF4EE',
+    height: 240,
+    backgroundColor: '#EAF7F0',
     position: 'relative',
     overflow: 'hidden',
   },
   etaPill: {
     position: 'absolute',
-    top: 96,
-    alignSelf: 'center',
+    bottom: 14,
+    left: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#101828',
+    backgroundColor: '#172620',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
     ...theme.shadow.md,
   },
   etaPillText: {
     color: '#FFFFFF',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   merchantChip: {
     position: 'absolute',
-    top: 14,
+    bottom: 14,
     right: 14,
     maxWidth: 168,
     flexDirection: 'row',
@@ -162,13 +167,15 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    ...theme.shadow.sm,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#172620',
   },
   merchantChipText: {
+    fontSize: 11.5,
+    fontWeight: '800',
     color: theme.colors.ink,
-    fontSize: 11,
-    fontWeight: '700',
+    flexShrink: 1,
   },
 });

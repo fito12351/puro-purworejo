@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,9 +13,16 @@ import {
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
+import {
+  buildGoogleMapsNavigationUrl,
+  fetchOsrmRoute,
+  PURWOREJO_CENTER,
+  type ApiOrderDto,
+  type LatLng,
+} from '@puro/shared';
+import { DriverLeafletMap } from '../components/DriverLeafletMap';
 import { SoftyPressable, SoftyPulseDot, SoftyRadarRings } from '../components/SoftyMotion';
-import { INITIAL_DRIVER_CHAT_MSGS, type DriverChatMsg } from '../data/driverData';
+import { type DriverChatMsg } from '../data/driverData';
 import { driverTheme as t, formatRp } from '../theme';
 
 /* ============================================================================
@@ -20,28 +30,49 @@ import { driverTheme as t, formatRp } from '../theme';
  * ============================================================================ */
 export function RadarHomeScreen({
   isOnline,
+  driverName = 'Mitra PuroDriver',
+  driverVehicle = 'Honda Beat',
+  driverPlate = 'AA',
+  driverRating = 4.9,
+  activeOrderCode,
+  availableOrderCount = 0,
   todayTrips,
   todayEarnRp,
   depositCodRp,
   hasActiveJob,
   activeIssue,
+  driverCoord = PURWOREJO_CENTER,
+  gpsMode = 'idle',
   onToggleOnline,
   onSimulateOffer,
   onOpenActiveOrder,
   onOpenEmergency,
 }: {
   isOnline: boolean;
+  driverName?: string;
+  driverVehicle?: string;
+  driverPlate?: string;
+  driverRating?: number;
+  activeOrderCode?: string;
+  availableOrderCount?: number;
   todayTrips: number;
   todayEarnRp: number;
   depositCodRp: number;
   hasActiveJob: boolean;
   activeIssue: string | null;
+  driverCoord?: LatLng;
+  gpsMode?: 'idle' | 'foreground' | 'background' | 'denied';
   onToggleOnline: () => void;
   onSimulateOffer: () => void;
   onOpenActiveOrder: () => void;
   onOpenEmergency: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const initials = driverName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('') || 'PD';
 
   return (
     <ScrollView
@@ -53,16 +84,16 @@ export function RadarHomeScreen({
       <View style={[styles.darkHeader, { paddingTop: Math.max(insets.top, 12) + 8 }]}>
         <View style={styles.driverRow}>
           <View style={styles.driverAvatar}>
-            <Text style={styles.driverInitials}>BS</Text>
+            <Text style={styles.driverInitials}>{initials}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <View style={styles.nameStarRow}>
-              <Text style={styles.driverName}>Budi Santoso</Text>
+              <Text style={styles.driverName} numberOfLines={1}>{driverName}</Text>
               <View style={styles.starPill}>
-                <Text style={styles.starPillText}>★ 4.95</Text>
+                <Text style={styles.starPillText}>★ {driverRating.toFixed(2)}</Text>
               </View>
             </View>
-            <Text style={styles.vehicleSub}>Honda Beat · AA 4512 CL</Text>
+            <Text style={styles.vehicleSub}>{driverVehicle} · {driverPlate}</Text>
           </View>
 
           <SoftyPressable
@@ -82,59 +113,37 @@ export function RadarHomeScreen({
         </View>
       </View>
 
-      {/* Purworejo Radar Map Card */}
+      {/* Purworejo Live Leaflet OSM Radar Map Card */}
       <View style={styles.mapContainer}>
-        <Svg width="100%" height={246} viewBox="0 0 360 246" preserveAspectRatio="xMidYMid slice">
-          <Rect x="0" y="0" width="360" height="246" fill="#EDF3EE" />
-          <Rect x="16" y="18" width="84" height="54" rx="10" fill="#E1EAE2" />
-          <Rect x="122" y="20" width="98" height="48" rx="10" fill="#D4ECD9" />
-          <Rect x="238" y="16" width="104" height="52" rx="10" fill="#E1EAE2" />
-          <Rect x="20" y="148" width="94" height="66" rx="10" fill="#E1EAE2" />
-          <Rect x="226" y="146" width="114" height="68" rx="10" fill="#E1EAE2" />
-
-          {/* Road Network */}
-          <Line x1="0" y1="84" x2="360" y2="84" stroke="#FFFFFF" strokeWidth="11" />
-          <Line x1="0" y1="136" x2="360" y2="136" stroke="#FFFFFF" strokeWidth="11" />
-          <Line x1="112" y1="0" x2="112" y2="246" stroke="#FFFFFF" strokeWidth="10" />
-          <Line x1="220" y1="0" x2="220" y2="246" stroke="#FFFFFF" strokeWidth="10" />
-
-          {isOnline && (
-            <>
-              <Circle cx="170" cy="44" r="28" fill="#F5B82E" opacity="0.26" />
-              <Circle cx="282" cy="108" r="22" fill="#168A52" opacity="0.2" />
-            </>
-          )}
-
-          <SvgText x="170" y="47" fill="#0F663C" fontSize="9.5" fontWeight="800" textAnchor="middle">
-            ALUN-ALUN RAMAI
-          </SvgText>
-          <SvgText x="282" y="184" fill="#667085" fontSize="9" fontWeight="700" textAnchor="middle">
-            Pasar Baledono
-          </SvgText>
-          <SvgText x="66" y="131" fill="#667085" fontSize="8.5" fontWeight="700" textAnchor="middle">
-            Jl. Ahmad Yani
-          </SvgText>
-
-          {/* Driver Self Marker */}
-          <G x="112" y="136">
-            <Circle
-              cx="0"
-              cy="0"
-              r="24"
-              fill={activeIssue ? t.colors.danger : isOnline ? t.colors.emerald : '#94A3B8'}
-              opacity="0.2"
-            />
-            <Circle
-              cx="0"
-              cy="0"
-              r="12"
-              fill={activeIssue ? t.colors.danger : isOnline ? t.colors.emerald : '#64748B'}
-              stroke="#FFFFFF"
-              strokeWidth="3"
-            />
-            <Circle cx="0" cy="0" r="4" fill={t.colors.gold} />
-          </G>
-        </Svg>
+        <DriverLeafletMap
+          height={252}
+          center={driverCoord}
+          zoom={14}
+          showWave1Zones
+          fitToBounds={false}
+          showZoomControl={false}
+          markers={[
+            {
+              id: 'driver-self',
+              lat: driverCoord.lat,
+              lng: driverCoord.lng,
+              label: activeIssue ? 'Kendala!' : isOnline ? 'Kamu (Online)' : 'Offline',
+              role: activeIssue ? 'issue' : 'driver',
+              pulse: isOnline,
+            },
+            ...(isOnline
+              ? [
+                  {
+                    id: 'hotspot-alun',
+                    lat: -7.7139,
+                    lng: 110.0085,
+                    label: 'Alun-Alun Ramai',
+                    role: 'pin' as const,
+                  },
+                ]
+              : []),
+          ]}
+        />
 
         {/* Live Animated Radar Pulse Overlay when ONLINE */}
         {isOnline && (
@@ -142,8 +151,8 @@ export function RadarHomeScreen({
             pointerEvents="none"
             style={{
               position: 'absolute',
-              top: 66,
-              left: '16%',
+              top: 56,
+              alignSelf: 'center',
             }}
           >
             <SoftyRadarRings color="#F6C945" size={140} active={isOnline} />
@@ -168,7 +177,7 @@ export function RadarHomeScreen({
             {activeIssue
               ? `ALERT: ${activeIssue}`
               : isOnline
-                ? 'GPS Aktif · Radar Purworejo Kota'
+                ? `GPS ${gpsMode === 'background' ? 'BG+FG' : 'Aktif'} · ${driverCoord.lat.toFixed(4)}, ${driverCoord.lng.toFixed(4)}`
                 : 'GPS Nonaktif (Mode Offline)'}
           </Text>
         </View>
@@ -214,11 +223,13 @@ export function RadarHomeScreen({
           </Text>
         </View>
 
-        {/* Action Cards for Sandbox Flow */}
+        {/* Action Cards for Active Job or Live Available Offer */}
         {hasActiveJob ? (
           <Pressable style={styles.emeraldBigBtn} onPress={onOpenActiveOrder}>
             <MaterialCommunityIcons name="motorbike" size={20} color="#FFFFFF" />
-            <Text style={styles.emeraldBigBtnText}>Lanjutkan Order Aktif · PURO-0046 →</Text>
+            <Text style={styles.emeraldBigBtnText}>
+              Lanjutkan Order Aktif · {activeOrderCode ?? 'Aktif'} →
+            </Text>
           </Pressable>
         ) : (
           <Pressable
@@ -232,7 +243,11 @@ export function RadarHomeScreen({
             }}
           >
             <Ionicons name="notifications-outline" size={19} color={t.colors.forestInk} />
-            <Text style={styles.goldBigBtnText}>Simulasi Tawaran Order Masuk (30 dtk)</Text>
+            <Text style={styles.goldBigBtnText}>
+              {availableOrderCount > 0
+                ? `Lihat Tawaran Order Masuk (${availableOrderCount})`
+                : 'Cek Tawaran Order Terdekat (30 dtk)'}
+            </Text>
           </Pressable>
         )}
       </View>
@@ -244,14 +259,16 @@ export function RadarHomeScreen({
  * SCREEN 2: OVERLAY TAWARAN ORDER AUTO-OFFER 30 DETIK (Stitch TawaranOrder.html)
  * ============================================================================ */
 export function AutoOfferOverlayScreen({
+  offerOrder,
   onAccept,
   onReject,
 }: {
+  offerOrder?: ApiOrderDto | null;
   onAccept: () => void;
   onReject: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [secs, setSecs] = useState(24);
+  const [secs, setSecs] = useState(30);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -266,6 +283,39 @@ export function AutoOfferOverlayScreen({
 
   const progressPct = `${Math.round((secs / 30) * 100)}%` as `${number}%`;
 
+  if (!offerOrder) {
+    return (
+      <View style={styles.root}>
+        <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+          <Pressable style={styles.iconBtn} onPress={onReject}>
+            <Ionicons name="arrow-back" size={20} color={t.colors.forestInk} />
+          </Pressable>
+          <Text style={styles.topTitle}>Tawaran Auto-Offer</Text>
+          <View style={{ width: 38 }} />
+        </View>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 }}>
+          <Ionicons name="notifications-off-outline" size={38} color={t.colors.textMuted} />
+          <Text style={styles.cardTitle}>Tawaran order sudah tidak tersedia</Text>
+          <Pressable style={styles.emeraldBigBtn} onPress={onReject}>
+            <Text style={styles.emeraldBigBtnText}>Kembali ke Radar</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  const serviceBadge =
+    offerOrder.serviceType === 'PURO_KIRIM'
+      ? 'PUROKIRIM'
+      : offerOrder.serviceType === 'PURO_MART'
+        ? 'PUROMART'
+        : 'PUROFOOD';
+  const paymentBadge =
+    offerOrder.paymentMethod === 'COD'
+      ? `COD ${formatRp(offerOrder.breakdown.grandTotalRp)}`
+      : `Non-Tunai ${formatRp(offerOrder.breakdown.grandTotalRp)}`;
+  const distKm = (Math.max(500, offerOrder.distanceMeters) / 1000).toFixed(1);
+
   return (
     <View style={styles.root}>
       {/* Urgent Dark Top Header with Gold Timer */}
@@ -273,7 +323,9 @@ export function AutoOfferOverlayScreen({
         <View style={styles.rowBetween}>
           <View>
             <Text style={styles.offerTitle}>Tawaran Auto-Offer</Text>
-            <Text style={styles.offerSub}>Konfirmasi sebelum waktu habis</Text>
+            <Text style={styles.offerSub}>
+              {offerOrder.code} · Konfirmasi sebelum waktu habis
+            </Text>
           </View>
           <View style={styles.timerBox}>
             <Text style={styles.timerNum}>{secs}</Text>
@@ -287,10 +339,10 @@ export function AutoOfferOverlayScreen({
 
         <View style={styles.offerBadgesRow}>
           <View style={styles.pillEmerald}>
-            <Text style={styles.pillEmeraldText}>PUROFOOD</Text>
+            <Text style={styles.pillEmeraldText}>{serviceBadge}</Text>
           </View>
           <View style={styles.pillGold}>
-            <Text style={styles.pillGoldText}>COD Rp38.000</Text>
+            <Text style={styles.pillGoldText}>{paymentBadge}</Text>
           </View>
         </View>
       </View>
@@ -299,10 +351,12 @@ export function AutoOfferOverlayScreen({
         {/* Huge Net Earnings Hero Block */}
         <View style={styles.earningsHero}>
           <Text style={styles.earningsLabel}>ESTIMASI ONGKIR BERSIH (90%)</Text>
-          <Text style={styles.earningsVal}>Rp10.800</Text>
+          <Text style={styles.earningsVal}>
+            {formatRp(offerOrder.breakdown.driverNetEarningRp)}
+          </Text>
           <View style={styles.distBadge}>
             <Ionicons name="navigate" size={13} color={t.colors.emeraldDark} />
-            <Text style={styles.distBadgeText}>Total Jarak 3.4 km</Text>
+            <Text style={styles.distBadgeText}>Total Jarak {distKm} km</Text>
           </View>
         </View>
 
@@ -311,9 +365,9 @@ export function AutoOfferOverlayScreen({
           <View style={styles.routeStop}>
             <View style={[styles.stopDot, { backgroundColor: t.colors.emerald }]} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.stopMeta}>Jemput (0.6 km)</Text>
-              <Text style={styles.stopTitle}>Warung Bu Siti</Text>
-              <Text style={styles.stopAddr}>Jl. Brigjen Katamso No. 21</Text>
+              <Text style={styles.stopMeta}>Titik Jemput</Text>
+              <Text style={styles.stopTitle}>{offerOrder.merchantName}</Text>
+              <Text style={styles.stopAddr}>{offerOrder.pickupAddress}</Text>
             </View>
           </View>
 
@@ -322,9 +376,9 @@ export function AutoOfferOverlayScreen({
           <View style={styles.routeStop}>
             <View style={[styles.stopDot, { backgroundColor: t.colors.purple }]} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.stopMeta}>Antar (2.8 km)</Text>
-              <Text style={styles.stopTitle}>Bagus Santoso</Text>
-              <Text style={styles.stopAddr}>Jl. Tentara Pelajar No. 9, Winong</Text>
+              <Text style={styles.stopMeta}>Titik Antar</Text>
+              <Text style={styles.stopTitle}>{offerOrder.buyerName}</Text>
+              <Text style={styles.stopAddr}>{offerOrder.dropoffAddress}</Text>
             </View>
           </View>
         </View>
@@ -332,9 +386,7 @@ export function AutoOfferOverlayScreen({
         {/* Items Preview */}
         <View style={styles.itemPreviewBar}>
           <Ionicons name="receipt-outline" size={17} color={t.colors.forestInk} />
-          <Text style={styles.itemPreviewText}>
-            2× Nasi Goreng Kampung, 2× Dawet Ireng Purworejo
-          </Text>
+          <Text style={styles.itemPreviewText}>{offerOrder.itemsSummary}</Text>
         </View>
       </ScrollView>
 
@@ -356,18 +408,76 @@ export function AutoOfferOverlayScreen({
  * SCREEN 3: ORDER AKTIF STEPPER + KONFIRMASI COD (Stitch OrderAktif.html)
  * ============================================================================ */
 export function ActiveOrderScreen({
+  activeOrder,
+  driverCoord = PURWOREJO_CENTER,
   onBack,
   onOpenEmergency,
   onOpenChat,
+  onUpdateStep,
   onCompleteOrder,
 }: {
+  activeOrder?: ApiOrderDto | null;
+  driverCoord?: LatLng;
   onBack: () => void;
   onOpenEmergency: () => void;
   onOpenChat: () => void;
+  onUpdateStep?: (nextStatus: 'DRIVER_AT_PICKUP' | 'ON_DELIVERY') => Promise<void>;
   onCompleteOrder: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [step, setStep] = useState<1 | 2 | 3>(2); // 1: Pickup, 2: Tiba Tujuan, 3: Selesai
+  const initialStep: 1 | 2 | 3 =
+    activeOrder?.status === 'ON_DELIVERY'
+      ? 2
+      : activeOrder?.status === 'COMPLETED'
+        ? 3
+        : 1;
+  const [step, setStep] = useState<1 | 2 | 3>(initialStep); // 1: Menuju Pickup, 2: Sedang Antar, 3: Selesai
+  const pickupCoord: LatLng = {
+    lat: activeOrder?.pickupLat ?? -7.7118,
+    lng: activeOrder?.pickupLng ?? 110.0112,
+  };
+  const dropoffCoord: LatLng = {
+    lat: activeOrder?.dropoffLat ?? -7.7215,
+    lng: activeOrder?.dropoffLng ?? 110.0014,
+  };
+  const [routeCoords, setRouteCoords] = useState<Array<[number, number]>>([
+    [pickupCoord.lat, pickupCoord.lng],
+    [dropoffCoord.lat, dropoffCoord.lng],
+  ]);
+
+  useEffect(() => {
+    let alive = true;
+    const origin = step <= 1 ? driverCoord : pickupCoord;
+    const dest = step <= 1 ? pickupCoord : dropoffCoord;
+    void fetchOsrmRoute(origin, dest, { timeoutMs: 3000 }).then((res) => {
+      if (alive) setRouteCoords(res.coordinates);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [step, pickupCoord.lat, pickupCoord.lng, dropoffCoord.lat, dropoffCoord.lng]);
+
+  const handleOpenExternalNavigation = async () => {
+    const dest = step <= 1 ? pickupCoord : dropoffCoord;
+    const url = buildGoogleMapsNavigationUrl(dest.lat, dest.lng);
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('Navigasi', `Buka tujuan: ${url}`);
+      }
+    } catch {
+      Alert.alert('Gagal Membuka Google Maps', 'Pastikan aplikasi Google Maps atau browser tersedia.');
+    }
+  };
+
+  const orderCode = activeOrder?.code ?? 'ORDER-AKTIF';
+  const isCod = (activeOrder?.paymentMethod ?? 'COD') === 'COD';
+  const codAmountRp = activeOrder?.breakdown.grandTotalRp ?? 0;
+  const buyerName = activeOrder?.buyerName ?? 'Pembeli Puro';
+  const dropoffAddr = activeOrder?.dropoffAddress ?? 'Kabupaten Purworejo';
+  const merchantName = activeOrder?.merchantName ?? 'Mitra UMKM';
 
   return (
     <View style={styles.root}>
@@ -375,7 +485,7 @@ export function ActiveOrderScreen({
         <Pressable style={styles.iconBtn} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={t.colors.forestInk} />
         </Pressable>
-        <Text style={styles.topTitle}>Order Aktif · PURO-0046</Text>
+        <Text style={styles.topTitle}>Order Aktif · {orderCode}</Text>
         <Pressable style={styles.kendalaBtn} onPress={onOpenEmergency}>
           <Ionicons name="shield-outline" size={15} color={t.colors.danger} />
           <Text style={styles.kendalaText}>Kendala</Text>
@@ -386,30 +496,31 @@ export function ActiveOrderScreen({
         contentContainerStyle={[styles.bodyPad, { paddingBottom: 112 }]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Route Map Preview + Google Maps Deep Link */}
+        {/* Real Leaflet OSM + OSRM Route Preview + Real Google Maps Deep Link */}
         <View style={styles.miniMapCard}>
-          <Svg width="100%" height={140} viewBox="0 0 360 140">
-            <Rect x="0" y="0" width="360" height="140" fill="#ECF4EE" />
-            <Line x1="0" y1="70" x2="360" y2="70" stroke="#FFFFFF" strokeWidth="10" />
-            <Line x1="120" y1="0" x2="120" y2="140" stroke="#FFFFFF" strokeWidth="9" />
-            <Line x1="250" y1="0" x2="250" y2="140" stroke="#FFFFFF" strokeWidth="9" />
-            <Path
-              d="M 80 70 L 250 70 L 250 112"
-              stroke={t.colors.emerald}
-              strokeWidth="4.5"
-              fill="none"
-            />
-            <Circle cx="80" cy="70" r="8" fill={t.colors.emerald} stroke="#FFFFFF" strokeWidth="2.5" />
-            <Circle cx="250" cy="112" r="8" fill={t.colors.purple} stroke="#FFFFFF" strokeWidth="2.5" />
-          </Svg>
+          <DriverLeafletMap
+            height={186}
+            center={driverCoord}
+            zoom={14}
+            markers={[
+              { id: 'drv', lat: driverCoord.lat, lng: driverCoord.lng, label: 'Kamu', role: 'driver', pulse: true },
+              { id: 'pk', lat: pickupCoord.lat, lng: pickupCoord.lng, label: merchantName.slice(0, 16), role: 'merchant' },
+              { id: 'dp', lat: dropoffCoord.lat, lng: dropoffCoord.lng, label: buyerName.slice(0, 16), role: 'dropoff' },
+            ]}
+            routeCoords={routeCoords}
+            routeColor="#1F8A5B"
+            showWave1Zones
+            fitToBounds
+            showZoomControl={false}
+          />
           <Pressable
             style={styles.navMapsBtn}
-            onPress={() =>
-              Alert.alert('Navigasi Eksternal', 'Membuka Google Maps menuju Jl. Tentara Pelajar No. 9...')
-            }
+            onPress={() => void handleOpenExternalNavigation()}
           >
             <Ionicons name="navigate" size={15} color="#FFFFFF" />
-            <Text style={styles.navMapsText}>Buka Navigasi Google Maps ↗</Text>
+            <Text style={styles.navMapsText}>
+              {step <= 1 ? 'Navigasi ke Lokasi Jemput ↗' : 'Buka Navigasi Google Maps ↗'}
+            </Text>
           </Pressable>
         </View>
 
@@ -418,9 +529,9 @@ export function ActiveOrderScreen({
           {(
             [
               [1, '1. Menuju Pickup', true],
-              [2, '2. Foto Bukti Pickup', step >= 2],
-              [3, '3. Tiba di Tujuan', step >= 2],
-              [4, '4. Foto Serah Terima & Selesai', step >= 3],
+              [2, '2. Konfirmasi Pickup', step >= 2],
+              [3, '3. Menuju Lokasi Pembeli', step >= 2],
+              [4, '4. Serah Terima & Selesai', step >= 3],
             ] as const
           ).map(([num, label, done]) => (
             <View key={String(num)} style={styles.checkStepRow}>
@@ -441,22 +552,24 @@ export function ActiveOrderScreen({
           ))}
         </View>
 
-        {/* Prominent Gold COD Collection Card */}
-        <View style={styles.codBanner}>
-          <Text style={styles.codEyebrow}>TAGIH UANG TUNAI (COD) KE PEMBELI</Text>
-          <Text style={styles.codAmount}>Rp38.000</Text>
-          <Text style={styles.codNote}>
-            Potongan platform 10% + biaya layanan otomatis dipotong dari Deposit COD.
-          </Text>
-        </View>
+        {/* Prominent Gold COD Collection Card — ONLY for COD orders */}
+        {isCod && (
+          <View style={styles.codBanner}>
+            <Text style={styles.codEyebrow}>TAGIH UANG TUNAI (COD) KE PEMBELI</Text>
+            <Text style={styles.codAmount}>{formatRp(codAmountRp)}</Text>
+            <Text style={styles.codNote}>
+              Potongan platform 10% + biaya layanan otomatis dipotong dari Deposit COD.
+            </Text>
+          </View>
+        )}
 
         {/* Buyer Contact Card */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <View style={{ flex: 1 }}>
               <Text style={styles.mutedTiny}>Pembeli</Text>
-              <Text style={styles.cardTitle}>Bagus Santoso</Text>
-              <Text style={styles.mutedSmall}>Jl. Tentara Pelajar No. 9, Winong</Text>
+              <Text style={styles.cardTitle}>{buyerName}</Text>
+              <Text style={styles.mutedSmall}>{dropoffAddr}</Text>
             </View>
             <View style={styles.contactBtns}>
               <Pressable style={styles.chatRoundBtn} onPress={onOpenChat}>
@@ -464,7 +577,7 @@ export function ActiveOrderScreen({
               </Pressable>
               <Pressable
                 style={styles.callRoundBtn}
-                onPress={() => Alert.alert('Hubungi Pembeli', 'Menghubungi Bagus Santoso...')}
+                onPress={() => Alert.alert('Hubungi Pembeli', `Menghubungi ${buyerName}...`)}
               >
                 <Ionicons name="call" size={18} color={t.colors.emeraldDark} />
               </Pressable>
@@ -478,7 +591,12 @@ export function ActiveOrderScreen({
           style={styles.emeraldBigBtn}
           onPress={() => {
             if (step < 2) {
-              setStep(2);
+              void (async () => {
+                if (onUpdateStep) {
+                  await onUpdateStep('ON_DELIVERY');
+                }
+                setStep(2);
+              })();
             } else {
               setStep(3);
               onCompleteOrder();
@@ -487,7 +605,7 @@ export function ActiveOrderScreen({
         >
           <Ionicons name="camera" size={20} color="#FFFFFF" />
           <Text style={styles.emeraldBigBtnText}>
-            {step < 2 ? 'Ambil Foto Bukti Pickup' : 'Ambil Foto Bukti & Selesaikan'}
+            {step < 2 ? 'Konfirmasi Pickup & Mulai Antar' : 'Selesaikan Pengantaran'}
           </Text>
         </Pressable>
       </View>
@@ -500,10 +618,42 @@ export function ActiveOrderScreen({
  * ============================================================================ */
 const DRIVER_QUICK = ['Sudah dekat pagar hijau', 'Mohon ditunggu 5 menit', 'Pesanan sudah sampai'] as const;
 
-export function DriverChatProofScreen({ onBack }: { onBack: () => void }) {
+export function DriverChatProofScreen({
+  orderCode = 'Order Aktif',
+  buyerName = 'Pembeli Puro',
+  paymentSummary = 'Pengantaran Puro',
+  onBack,
+  onFetchMessages,
+  onSendMessage,
+}: {
+  orderCode?: string;
+  buyerName?: string;
+  paymentSummary?: string;
+  onBack: () => void;
+  onFetchMessages?: () => Promise<DriverChatMsg[]>;
+  onSendMessage?: (text: string) => Promise<void>;
+}) {
   const insets = useSafeAreaInsets();
-  const [msgs, setMsgs] = useState<DriverChatMsg[]>(INITIAL_DRIVER_CHAT_MSGS);
+  const [msgs, setMsgs] = useState<DriverChatMsg[]>([]);
   const [draft, setDraft] = useState('');
+
+  useEffect(() => {
+    if (!onFetchMessages) return;
+    let alive = true;
+    const sync = () => {
+      void onFetchMessages()
+        .then((live) => {
+          if (alive && live.length > 0) setMsgs(live);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const id = setInterval(sync, 5_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [onFetchMessages]);
 
   const send = (text: string, isProofPhoto = false) => {
     const clean = text.trim();
@@ -520,27 +670,43 @@ export function DriverChatProofScreen({ onBack }: { onBack: () => void }) {
       },
     ]);
     setDraft('');
+    if (onSendMessage) {
+      void onSendMessage(clean)
+        .then(() => onFetchMessages?.().then((live) => live.length > 0 && setMsgs(live)))
+        .catch(() => {});
+    }
   };
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
         <Pressable style={styles.iconBtn} onPress={onBack}>
           <Ionicons name="arrow-back" size={20} color={t.colors.forestInk} />
         </Pressable>
         <View style={{ flex: 1, marginHorizontal: 10 }}>
-          <Text style={styles.cardTitle}>Bagus Santoso</Text>
-          <Text style={styles.mutedTiny}>PURO-0046 · COD Rp38.000</Text>
+          <Text style={styles.cardTitle}>{buyerName}</Text>
+          <Text style={styles.mutedTiny}>{orderCode} · {paymentSummary}</Text>
         </View>
         <Pressable
           style={styles.callRoundBtn}
-          onPress={() => Alert.alert('Telepon Pembeli', 'Menghubungi Bagus Santoso...')}
+          onPress={() => Alert.alert('Telepon Pembeli', `Menghubungi ${buyerName}...`)}
         >
           <Ionicons name="call" size={18} color={t.colors.emeraldDark} />
         </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.bodyPad} showsVerticalScrollIndicator={false}>
+        {msgs.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 20 }]}>
+            <Text style={[styles.mutedSmall, { textAlign: 'center' }]}>
+              Belum ada pesan pada order ini. Kirim pesan singkat atau foto bukti pengantaran di
+              bawah.
+            </Text>
+          </View>
+        )}
         {msgs.map((m) => {
           const isDriver = m.sender === 'DRIVER';
           return (
@@ -597,7 +763,7 @@ export function DriverChatProofScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

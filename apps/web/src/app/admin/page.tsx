@@ -44,20 +44,12 @@ import {
 import { AdminCharts } from '../../components/admin/AdminCharts';
 import { PurworejoFleetMap } from '../../components/admin/PurworejoFleetMap';
 import {
-  INITIAL_DRIVERS,
-  INITIAL_ORDERS_MONITOR,
-  INITIAL_PROMOS,
   type LiveDriverPin,
   type LiveOrderRow,
   type PromoCodeRow,
 } from '../../components/admin/sandboxAdminData';
 import {
-  INITIAL_16_DISTRICTS,
   INITIAL_ADMIN_TEAM,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_DIR_DRIVERS,
-  INITIAL_DIR_MERCHANTS,
-  INITIAL_SETTLEMENT_BATCHES,
   type AdminOperator,
   type AuditLogEntry,
   type DirectoryDriver,
@@ -121,117 +113,6 @@ interface TicketItem {
   messages: Array<{ from: 'USER' | 'CS'; text: string; time: string }>;
 }
 
-const INITIAL_KYC: KycItem[] = [
-  {
-    id: 'k1',
-    role: 'UMKM',
-    name: 'Warung Soto Sapi Pak Parman',
-    district: 'Purworejo Kota',
-    docs: 'KTP + Foto Warung + Rekening BRI',
-    nik: '3306061205880002',
-    plateOrStore: 'Jl. Brigjen Katamso No. 45',
-    bank: 'BRI 3049-01-4412-90-1',
-    submittedAt: 'Hari ini · 08:20',
-    status: 'PENDING',
-  },
-  {
-    id: 'k2',
-    role: 'Driver',
-    name: 'Wahyu Hidayat (Honda Vario)',
-    district: 'Kutoarjo',
-    docs: 'KTP + Selfie + SIM C + STNK AA 7741 KL + Foto Motor',
-    nik: '3306092408960004',
-    plateOrStore: 'AA 7741 KL · Deposit COD Rp35.000',
-    bank: 'BPD Jateng 2-034-5519-8',
-    submittedAt: 'Hari ini · 07:55',
-    status: 'PENDING',
-  },
-  {
-    id: 'k3',
-    role: 'UMKM',
-    name: 'Bakpia & Geblek Mbak Yuni',
-    district: 'Bayan',
-    docs: 'KTP + Foto Toko + Rekening BPD Jateng',
-    nik: '3306074411910001',
-    plateOrStore: 'Jl. Raya Bayan No. 18',
-    bank: 'BPD Jateng 2-034-1190-2',
-    submittedAt: 'Kemarin · 19:10',
-    status: 'PENDING',
-  },
-];
-
-const INITIAL_WITHDRAWS: WithdrawItem[] = [
-  {
-    id: 'w1',
-    owner: 'Warung Bu Siti',
-    role: 'UMKM',
-    bank: 'BRI 3049-01-0218-53-4',
-    amountRp: 285000,
-    status: 'REQUESTED',
-  },
-  {
-    id: 'w2',
-    owner: 'Budi Santoso',
-    role: 'Driver',
-    bank: 'BPD Jateng 2-034-8821-0',
-    amountRp: 144000,
-    status: 'REQUESTED',
-  },
-  {
-    id: 'w3',
-    owner: 'Sate Winong Pak Slamet',
-    role: 'UMKM',
-    bank: 'BRI 3049-01-9910-12-1',
-    amountRp: 420000,
-    status: 'PAID',
-    ref: 'TR-889120',
-  },
-];
-
-const INITIAL_TICKETS: TicketItem[] = [
-  {
-    id: 't1',
-    code: 'CS-20261230-0102',
-    role: 'Driver',
-    subject: 'Ban bocor di Jl. Bayan saat antar PURO-0045',
-    orderCode: 'PURO-0045',
-    merchant: 'Warung Bu Siti',
-    driver: 'Hendra Saputra',
-    priority: 'URGENT',
-    status: 'OPEN',
-    messages: [
-      {
-        from: 'USER',
-        text: 'Min tolong bantu oper order PURO-0045, ban belakang saya bocor dekat Simpang Bayan. Makanan aman tersegel.',
-        time: '09:04',
-      },
-      {
-        from: 'CS',
-        text: 'Siap Mas Hendra, kami koordinasikan Dimas Setiawan (jarak 400m) untuk oper antar ya.',
-        time: '09:06',
-      },
-    ],
-  },
-  {
-    id: 't2',
-    code: 'CS-20261230-0105',
-    role: 'Pembeli',
-    subject: 'Dawet ireng kurang 1 gelas di paket PURO-0041',
-    orderCode: 'PURO-0041',
-    merchant: 'Warung Bu Siti',
-    driver: 'Budi Santoso',
-    priority: 'NORMAL',
-    status: 'OPEN',
-    messages: [
-      {
-        from: 'USER',
-        text: 'Halo CS Puro, saya pesan 2 dawet ireng tapi yang datang cuma 1 gelas.',
-        time: '09:11',
-      },
-    ],
-  },
-];
-
 function rp(n: number): string {
   return `Rp${Math.round(n).toLocaleString('id-ID')}`;
 }
@@ -240,7 +121,11 @@ const ADMIN_TOKEN_KEY = 'puro_admin_jwt_token';
 
 export default function PuroAdminPage() {
   const tokenRef = useRef<string | null>(null);
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+  const apiUrl =
+    process.env.NEXT_PUBLIC_API_URL ??
+    (process.env.NODE_ENV === 'production'
+      ? 'https://puro-api-purworejo.vercel.app'
+      : 'http://localhost:4000');
   const api = useMemo(
     () =>
       createPuroApiClient({
@@ -277,7 +162,14 @@ export default function PuroAdminPage() {
   const [rejectReason, setRejectReason] = useState('Foto KTP kurang jelas / silau');
   const [presignedSecs, setPresignedSecs] = useState(300);
 
-  // Finance state
+  // Finance & Dashboard KPI state
+  const [dashMetrics, setDashMetrics] = useState({
+    ordersToday: 0,
+    gmvTodayRp: 0,
+    platformRevenueRp: 0,
+    onlineDrivers: 0,
+    openMerchants: 0,
+  });
   const [pendingTotalRp, setPendingTotalRp] = useState(0);
   const [availableTotalRp, setAvailableTotalRp] = useState(0);
   const [batches, setBatches] = useState<SettlementBatchRow[]>([]);
@@ -330,6 +222,13 @@ export default function PuroAdminPage() {
       ]);
 
       setApiConnected(true);
+      setDashMetrics({
+        ordersToday: dash.ordersToday,
+        gmvTodayRp: dash.gmvTodayRp,
+        platformRevenueRp: dash.platformRevenueRp,
+        onlineDrivers: dash.onlineDrivers,
+        openMerchants: dash.openMerchants,
+      });
       setPendingTotalRp(dash.totalPendingRp);
       setAvailableTotalRp(dash.totalAvailableRp);
       setConfig(liveConfig);
@@ -369,23 +268,42 @@ export default function PuroAdminPage() {
       );
 
       setDrivers(
-        liveDrivers.map((d, idx) => ({
-          id: d.id,
-          name: d.name,
-          plate: d.plate,
-          phone: d.phone || '6281200000000',
-          area: d.district,
-          lat: d.lat,
-          lng: d.lng,
-          x: 160 + ((idx * 130) % 420),
-          y: 110 + ((idx * 95) % 200),
-          status: d.isBusy ? 'ON_DELIVERY' : 'ONLINE',
-          batteryPct: 88,
-          signal: 'Kuat',
-          speedKmh: d.isBusy ? 26 : 0,
-          rating: d.rating,
-          depositRp: 42000,
-        })),
+        liveDrivers.map((d, idx) => {
+          const activeOrder = liveOrders.find(
+            (o) =>
+              o.driverId === d.id &&
+              (o.status === 'DRIVER_ASSIGNED' ||
+                o.status === 'DRIVER_AT_PICKUP' ||
+                o.status === 'ON_DELIVERY'),
+          );
+          return {
+            id: d.id,
+            name: d.name,
+            plate: d.plate,
+            phone: d.phone || '6281200000000',
+            area: d.district,
+            lat: d.lat,
+            lng: d.lng,
+            x: 160 + ((idx * 130) % 420),
+            y: 110 + ((idx * 95) % 200),
+            status: d.isBusy || activeOrder ? 'ON_DELIVERY' : 'ONLINE',
+            batteryPct: 88,
+            signal: 'Kuat',
+            speedKmh: d.isBusy || activeOrder ? 26 : 0,
+            activeOrderCode: activeOrder?.code,
+            routeTarget: activeOrder
+              ? {
+                  x: 520,
+                  y: 160,
+                  lat: activeOrder.dropoffLat ?? d.lat + 0.006,
+                  lng: activeOrder.dropoffLng ?? d.lng + 0.005,
+                  label: activeOrder.dropoffAddress.slice(0, 28),
+                }
+              : undefined,
+            rating: d.rating,
+            depositRp: 42000,
+          };
+        }),
       );
 
       setDirMerchants(
@@ -429,7 +347,9 @@ export default function PuroAdminPage() {
         status: k.status,
       }));
       setKycList(mappedKyc);
-      if (mappedKyc[0] && !selectedKycId) setSelectedKycId(mappedKyc[0].id);
+      if (mappedKyc[0]) {
+        setSelectedKycId((cur) => cur || mappedKyc[0]!.id);
+      }
 
       setDistricts(
         liveZones.map((z) => ({
@@ -511,14 +431,16 @@ export default function PuroAdminPage() {
         messages: t.messages.map((m) => ({ from: m.from, text: m.text, time: m.time })),
       }));
       setTickets(mappedTickets);
-      if (mappedTickets[0] && !activeTicketId) setActiveTicketId(mappedTickets[0].id);
+      if (mappedTickets[0]) {
+        setActiveTicketId((cur) => cur || mappedTickets[0]!.id);
+      }
     } catch (err) {
       setApiConnected(false);
       setToast(`Gagal sinkronisasi server: ${(err as Error).message}`);
     } finally {
       setLoadingLive(false);
     }
-  }, [api, selectedKycId, activeTicketId]);
+  }, [api]);
 
   useEffect(() => {
     const savedToken = typeof window !== 'undefined' ? window.localStorage.getItem(ADMIN_TOKEN_KEY) : null;
@@ -558,7 +480,10 @@ export default function PuroAdminPage() {
       return () => clearInterval(pollId);
     }
 
-    const socket = io(apiUrl, { transports: ['websocket', 'polling'] });
+    const socket = io(apiUrl, {
+      transports: ['websocket', 'polling'],
+      auth: { token: tokenRef.current ?? '' },
+    });
     socket.on('connect', () => {
       socket.emit('admin:join');
     });
@@ -568,6 +493,21 @@ export default function PuroAdminPage() {
     socket.on('support:ticket:new', () => {
       void loadLiveAdminData();
     });
+    socket.on(
+      'driver:location',
+      (payload: { driverId?: string; lat?: number; lng?: number }) => {
+        if (!payload.driverId || typeof payload.lat !== 'number' || typeof payload.lng !== 'number') {
+          return;
+        }
+        setDrivers((prev) =>
+          prev.map((d) =>
+            d.id === payload.driverId
+              ? { ...d, lat: payload.lat!, lng: payload.lng! }
+              : d,
+          ),
+        );
+      },
+    );
     return () => {
       clearInterval(pollId);
       socket.disconnect();
@@ -1085,7 +1025,9 @@ export default function PuroAdminPage() {
            * ================================================================ */}
           {tab === 'overview' && (
             <>
-              {alertBannerVisible && (
+              {alertBannerVisible &&
+                (needsDispatchOrders.length > 0 ||
+                  tickets.filter((t) => t.status === 'OPEN').length > 0) && (
                 <div
                   style={{
                     background: '#FFF1F2',
@@ -1101,14 +1043,15 @@ export default function PuroAdminPage() {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#9F1239', fontWeight: 800, fontSize: 13.5 }}>
                     <AlertTriangle size={18} color="#E11D48" />
-                    {needsDispatchOrders.length} Order butuh Manual Dispatch &amp; 1 Tiket Darurat Driver (Ban Bocor di Simpang Bayan)
+                    {needsDispatchOrders.length} Order butuh Manual Dispatch &amp;{' '}
+                    {tickets.filter((t) => t.status === 'OPEN').length} Tiket CS Aktif
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button
                       type="button"
                       className="admin-btn"
                       style={{ background: '#E11D48', borderColor: '#E11D48', color: '#fff' }}
-                      onClick={() => setTab('livemap')}
+                      onClick={() => setTab(needsDispatchOrders.length > 0 ? 'livemap' : 'helpdesk')}
                     >
                       Tangani Sekarang →
                     </button>
@@ -1124,39 +1067,41 @@ export default function PuroAdminPage() {
                 </div>
               )}
 
-              {/* 4 KPI Cards */}
+              {/* 4 Live KPI Cards */}
               <div className="admin-kpi-grid">
                 <div className="admin-card">
-                  <div style={{ fontSize: 12, color: '#667085', fontWeight: 700 }}>Order Hari Ini</div>
+                  <div style={{ fontSize: 12, color: '#667085', fontWeight: 700 }}>Total Order Aktif &amp; Selesai</div>
                   <div style={{ fontSize: 26, fontWeight: 900, color: '#101828', marginTop: 4 }}>
-                    148 Order
+                    {dashMetrics.ordersToday} Order
                   </div>
                   <div style={{ fontSize: 12, color: '#168A52', fontWeight: 700 }}>
-                    +18% · 112 Food · 24 Mart · 12 Kirim
+                    {orders.filter((o) => o.service === 'PuroFood').length} Food ·{' '}
+                    {orders.filter((o) => o.service === 'PuroMart').length} Mart ·{' '}
+                    {orders.filter((o) => o.service === 'PuroKirim').length} Kirim
                   </div>
                 </div>
                 <div className="admin-card">
-                  <div style={{ fontSize: 12, color: '#667085', fontWeight: 700 }}>GMV Hari Ini</div>
+                  <div style={{ fontSize: 12, color: '#667085', fontWeight: 700 }}>Total GMV</div>
                   <div style={{ fontSize: 26, fontWeight: 900, color: '#101828', marginTop: 4 }}>
-                    Rp5.840.000
+                    {rp(dashMetrics.gmvTodayRp)}
                   </div>
                   <div style={{ fontSize: 12, color: '#475467', fontWeight: 700 }}>
-                    QRIS 76% · COD 18% · VA/E-Wallet 6%
+                    Data realtime PostgreSQL Purworejo
                   </div>
                 </div>
                 <div className="admin-card" style={{ borderColor: '#A7F3D0', background: '#F4FBF7' }}>
                   <div style={{ fontSize: 12, color: '#0F663C', fontWeight: 700 }}>Pendapatan Bersih Puro</div>
                   <div style={{ fontSize: 26, fontWeight: 900, color: '#0F663C', marginTop: 4 }}>
-                    Rp612.400
+                    {rp(dashMetrics.platformRevenueRp)}
                   </div>
                   <div style={{ fontSize: 12, color: '#168A52', fontWeight: 700 }}>
-                    Komisi 5% UMKM + 10% Driver + Fee
+                    Komisi {(config.merchantCommissionBps / 100).toFixed(0)}% UMKM + {(config.driverCommissionBps / 100).toFixed(0)}% Driver + Fee
                   </div>
                 </div>
                 <div className="admin-card">
                   <div style={{ fontSize: 12, color: '#667085', fontWeight: 700 }}>Armada &amp; Mitra Aktif</div>
                   <div style={{ fontSize: 26, fontWeight: 900, color: '#101828', marginTop: 4 }}>
-                    22 Driver · 46 UMKM
+                    {dashMetrics.onlineDrivers} Driver · {dashMetrics.openMerchants} UMKM
                   </div>
                   <div style={{ fontSize: 12, color: '#6D3BB3', fontWeight: 700 }}>
                     Koridor Wave 1 Purworejo–Kutoarjo
@@ -1164,7 +1109,7 @@ export default function PuroAdminPage() {
                 </div>
               </div>
 
-              <AdminCharts />
+              <AdminCharts orders={orders} />
 
               {/* Action Queue Summary */}
               <div className="admin-charts-main-grid">
@@ -1270,6 +1215,7 @@ export default function PuroAdminPage() {
               <PurworejoFleetMap
                 drivers={drivers}
                 onReassignDriver={handleReassignFromMap}
+                onRefreshLive={() => void loadLiveAdminData()}
                 onResolveIssue={(driverId) => {
                   setDrivers((prev) =>
                     prev.map((d) =>
@@ -1287,8 +1233,8 @@ export default function PuroAdminPage() {
                         ? d
                         : {
                             ...d,
-                            x: Math.max(80, Math.min(640, d.x + Math.round((Math.random() - 0.5) * 28))),
-                            y: Math.max(60, Math.min(340, d.y + Math.round((Math.random() - 0.5) * 24))),
+                            lat: d.lat + (Math.random() - 0.5) * 0.004,
+                            lng: d.lng + (Math.random() - 0.5) * 0.004,
                           },
                     ),
                   );

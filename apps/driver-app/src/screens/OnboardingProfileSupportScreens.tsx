@@ -243,13 +243,13 @@ export function DriverRegisterWizardScreen({
 }) {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [fullName, setFullName] = useState('Budi Santoso');
-  const [nik, setNik] = useState('3306061205940001');
-  const [district, setDistrict] = useState('Purworejo Kota');
-  const [vehicle, setVehicle] = useState('Honda Beat 2022');
-  const [plate, setPlate] = useState('AA 4512 CL');
+  const [fullName, setFullName] = useState('');
+  const [nik, setNik] = useState('');
+  const [district, setDistrict] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [plate, setPlate] = useState('');
   const [bank, setBank] = useState<'BRI' | 'BCA' | 'Mandiri' | 'BNI'>('BRI');
-  const [accNum, setAccNum] = useState('3049-01-0821-48-21');
+  const [accNum, setAccNum] = useState('');
 
   return (
     <View style={styles.root}>
@@ -301,23 +301,54 @@ export function DriverRegisterWizardScreen({
             <Text style={styles.cardTitle}>Identitas Calon Mitra &amp; Motor</Text>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Nama Lengkap (Sesuai KTP)</Text>
-              <TextInput value={fullName} onChangeText={setFullName} style={styles.fieldInput} />
+              <TextInput
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="Nama lengkap sesuai KTP"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>NIK KTP (16 Digit)</Text>
-              <TextInput value={nik} onChangeText={setNik} keyboardType="number-pad" style={styles.fieldInput} />
+              <TextInput
+                value={nik}
+                onChangeText={setNik}
+                placeholder="3306xxxxxxxxxxxx"
+                placeholderTextColor={t.colors.textMuted}
+                keyboardType="number-pad"
+                style={styles.fieldInput}
+              />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Kecamatan Domisili (Purworejo)</Text>
-              <TextInput value={district} onChangeText={setDistrict} style={styles.fieldInput} />
+              <TextInput
+                value={district}
+                onChangeText={setDistrict}
+                placeholder="Contoh: Purworejo / Kutoarjo / Bayan"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Merk &amp; Tipe Sepeda Motor</Text>
-              <TextInput value={vehicle} onChangeText={setVehicle} style={styles.fieldInput} />
+              <TextInput
+                value={vehicle}
+                onChangeText={setVehicle}
+                placeholder="Contoh: Honda Beat / Yamaha Mio"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>Plat Nomor</Text>
-              <TextInput value={plate} onChangeText={setPlate} style={styles.fieldInput} />
+              <TextInput
+                value={plate}
+                onChangeText={setPlate}
+                placeholder="Contoh: AA 1234 XX"
+                placeholderTextColor={t.colors.textMuted}
+                style={styles.fieldInput}
+              />
             </View>
           </View>
         )}
@@ -331,7 +362,7 @@ export function DriverRegisterWizardScreen({
               </Text>
             </View>
             {[
-              ['Foto KTP', 'Terunggah · ktp_budi.jpg', true],
+              ['Foto KTP', 'Foto KTP asli terbaca jelas tanpa pantulan', false],
               ['Selfie Memegang KTP', 'Wajah & NIK terbaca jelas tanpa pantulan', false],
               ['Foto SIM C Aktif', 'Masih berlaku & sisi kartu utuh', false],
               ['Foto STNK', 'Lembar depan & pajak tahunan terlihat jelas', false],
@@ -380,6 +411,8 @@ export function DriverRegisterWizardScreen({
               <TextInput
                 value={accNum}
                 onChangeText={setAccNum}
+                placeholder="Nomor rekening pencairan"
+                placeholderTextColor={t.colors.textMuted}
                 keyboardType="number-pad"
                 style={styles.fieldInput}
               />
@@ -387,8 +420,10 @@ export function DriverRegisterWizardScreen({
 
             <View style={styles.matchBox}>
               <View>
-                <Text style={styles.mutedTiny}>Pemilik Rekening Terdeteksi</Text>
-                <Text style={styles.itemTitle}>{fullName.toUpperCase()}</Text>
+                <Text style={styles.mutedTiny}>Pemilik Rekening</Text>
+                <Text style={styles.itemTitle}>
+                  {(fullName.trim() || 'SESUAI NAMA KTP').toUpperCase()}
+                </Text>
               </View>
               <View style={styles.greenPill}>
                 <Text style={styles.greenPillText}>Cocok KTP</Text>
@@ -423,8 +458,14 @@ export function DriverRegisterWizardScreen({
  * SCREEN 18: STATUS VERIFIKASI PENDAFTARAN (Stitch StatusVerifikasi.html)
  * ============================================================================ */
 export function DriverVerificationStatusScreen({
+  driverName = 'Calon Mitra Driver',
+  driverVehicle = 'Kendaraan Terdaftar',
+  bankLabel = 'Rekening Pencairan',
   onEnterRadar,
 }: {
+  driverName?: string;
+  driverVehicle?: string;
+  bankLabel?: string;
   onEnterRadar: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -448,9 +489,9 @@ export function DriverVerificationStatusScreen({
 
         <View style={styles.reassuranceBox}>
           {[
-            ['Budi Santoso · Honda Beat AA 4512 CL', 'Lengkap'],
+            [`${driverName} · ${driverVehicle}`, 'Lengkap'],
             ['5 Dokumen Identitas (KTP, SIM C, STNK)', 'Diperiksa'],
-            ['Rekening BRI · **** 4821', 'Cocok'],
+            [bankLabel, 'Tercatat'],
           ].map(([lbl, st]) => (
             <View key={lbl} style={styles.rowBetween}>
               <Text style={styles.reassuranceText}>{lbl}</Text>
@@ -472,6 +513,10 @@ export function DriverVerificationStatusScreen({
  * (ProfilDriver.html & RiwayatPerjalanan.html)
  * ============================================================================ */
 export function DriverProfileScreen({
+  driverName = 'Mitra PuroDriver',
+  driverVehicle = 'Motor Terdaftar',
+  driverPlate = 'AA',
+  driverRating = 4.9,
   trips,
   onOpenAllTrips,
   onOpenEmergency,
@@ -480,6 +525,10 @@ export function DriverProfileScreen({
   onOpenDeleteAccount,
   onOpenLoginDemo,
 }: {
+  driverName?: string;
+  driverVehicle?: string;
+  driverPlate?: string;
+  driverRating?: number;
   trips: TripRecord[];
   onOpenAllTrips: () => void;
   onOpenEmergency: () => void;
@@ -489,6 +538,11 @@ export function DriverProfileScreen({
   onOpenLoginDemo: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const initials = driverName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('') || 'PD';
 
   return (
     <ScrollView
@@ -499,18 +553,20 @@ export function DriverProfileScreen({
       <View style={[styles.darkHero, { paddingTop: Math.max(insets.top, 14) + 10 }]}>
         <View style={styles.brandRow}>
           <View style={styles.profileBigAvatar}>
-            <Text style={styles.profileBigInitials}>BS</Text>
+            <Text style={styles.profileBigInitials}>{initials}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.brandTitle}>Budi Santoso</Text>
-            <Text style={styles.brandSub}>★ 4.95 · 342 Antar · Mitra Aktif Purworejo</Text>
+            <Text style={styles.brandTitle}>{driverName}</Text>
+            <Text style={styles.brandSub}>
+              ★ {driverRating.toFixed(2)} · {trips.length} Antar · Mitra Aktif Purworejo
+            </Text>
           </View>
         </View>
 
         <View style={styles.vehicleCard}>
           <MaterialCommunityIcons name="motorbike" size={20} color={t.colors.gold} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.vehicleTitle}>Honda Beat · AA 4512 CL</Text>
+            <Text style={styles.vehicleTitle}>{driverVehicle} · {driverPlate}</Text>
             <Text style={styles.brandSub}>Kendaraan Utama Terdaftar</Text>
           </View>
           <View style={styles.greenPill}>
@@ -528,18 +584,25 @@ export function DriverProfileScreen({
               <Text style={styles.greenLink}>Lihat Selengkapnya →</Text>
             </Pressable>
           </View>
-          {trips.slice(0, 3).map((tr) => (
-            <View key={tr.id} style={styles.tripRow}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.mutedTiny}>
-                  {tr.service} · {tr.timeLabel}
-                </Text>
-                <Text style={styles.itemTitle}>{tr.route}</Text>
-                <Text style={styles.mutedSmall}>{tr.meta}</Text>
+          {trips.length === 0 ? (
+            <Text style={styles.mutedSmall}>
+              Belum ada riwayat perjalanan selesai. Aktifkan saklar ONLINE di Beranda untuk mulai
+              menerima order.
+            </Text>
+          ) : (
+            trips.slice(0, 3).map((tr) => (
+              <View key={tr.id} style={styles.tripRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.mutedTiny}>
+                    {tr.service} · {tr.timeLabel}
+                  </Text>
+                  <Text style={styles.itemTitle}>{tr.route}</Text>
+                  <Text style={styles.mutedSmall}>{tr.meta}</Text>
+                </View>
+                <Text style={styles.tripEarn}>+{formatRp(tr.netEarningRp)}</Text>
               </View>
-              <Text style={styles.tripEarn}>+{formatRp(tr.netEarningRp)}</Text>
-            </View>
-          ))}
+            ))
+          )}
         </View>
 
         {/* Quick Links */}
@@ -563,8 +626,8 @@ export function DriverProfileScreen({
           </Pressable>
           <View style={styles.divider} />
           <Pressable style={styles.menuLinkRow} onPress={onOpenLoginDemo}>
-            <Ionicons name="sparkles-outline" size={19} color={t.colors.info} />
-            <Text style={styles.menuLinkText}>Preview Login &amp; Wizard KYC Driver</Text>
+            <Ionicons name="log-out-outline" size={19} color={t.colors.textSecondary} />
+            <Text style={styles.menuLinkText}>Keluar / Logout (Offline GPS)</Text>
             <Ionicons name="chevron-forward" size={17} color={t.colors.textMuted} />
           </Pressable>
           <View style={styles.divider} />
@@ -601,7 +664,7 @@ export function TripHistoryScreen({
         </Pressable>
         <Text style={styles.topTitle}>Riwayat Perjalanan</Text>
         <View style={styles.greenPill}>
-          <Text style={styles.greenPillText}>342 Antar</Text>
+          <Text style={styles.greenPillText}>{trips.length} Antar</Text>
         </View>
       </View>
 
@@ -618,6 +681,14 @@ export function TripHistoryScreen({
           ))}
         </View>
 
+        {filtered.length === 0 && (
+          <View style={[styles.card, { alignItems: 'center', paddingVertical: 24 }]}>
+            <Text style={styles.itemTitle}>Belum ada perjalanan di kategori ini</Text>
+            <Text style={[styles.mutedSmall, { textAlign: 'center' }]}>
+              Riwayat order yang selesai akan tercatat otomatis di sini.
+            </Text>
+          </View>
+        )}
         {filtered.map((tr) => (
           <View key={tr.id} style={styles.card}>
             <View style={styles.rowBetween}>
@@ -642,9 +713,13 @@ export function TripHistoryScreen({
  * SCREEN 8: BANTUAN DARURAT DRIVER (Stitch PusatBantuan.html)
  * ============================================================================ */
 export function DriverEmergencySupportScreen({
+  activeOrderCode,
+  activeOrderRoute,
   onBack,
   onSendEmergencyAlert,
 }: {
+  activeOrderCode?: string;
+  activeOrderRoute?: string;
   onBack: () => void;
   onSendEmergencyAlert: (reason: string) => void;
 }) {
@@ -669,15 +744,19 @@ export function DriverEmergencySupportScreen({
           </Text>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.mutedTiny}>Order Aktif Terpilih</Text>
-          <View style={styles.rowBetween}>
-            <Text style={styles.cardTitle}>Bagus Santoso · Jl. Tentara Pelajar</Text>
-            <View style={styles.goldTag}>
-              <Text style={styles.goldTagText}>PURO-0046</Text>
+        {activeOrderCode && (
+          <View style={styles.card}>
+            <Text style={styles.mutedTiny}>Order Aktif Terpilih</Text>
+            <View style={styles.rowBetween}>
+              <Text style={[styles.cardTitle, { flex: 1 }]} numberOfLines={2}>
+                {activeOrderRoute || 'Pengantaran Aktif Purworejo'}
+              </Text>
+              <View style={styles.goldTag}>
+                <Text style={styles.goldTagText}>{activeOrderCode}</Text>
+              </View>
             </View>
           </View>
-        </View>
+        )}
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Pilih Kendala Cepat (1 Ketuk)</Text>
@@ -826,12 +905,16 @@ export function DriverDeleteAccountScreen({
         </View>
 
         <Pressable
-          style={styles.dangerFullBtn}
+          style={[styles.dangerFullBtn, availableRp > 0 && { opacity: 0.45 }]}
+          disabled={availableRp > 0}
           onPress={() =>
             Alert.alert(
-              'Hapus Akun Permanen',
-              'Permintaan penghapusan & anonimisasi PII diterima. Catatan akuntansi anonim disimpan sesuai hukum.',
-              [{ text: 'Oke', onPress: onConfirmDelete }],
+              'Konfirmasi Hapus Akun Permanen',
+              'Data pribadi Anda akan dianonimkan permanen dan tidak bisa dikembalikan. Lanjutkan?',
+              [
+                { text: 'Batal', style: 'cancel' },
+                { text: 'Hapus Akun', style: 'destructive', onPress: onConfirmDelete },
+              ],
             )
           }
         >
