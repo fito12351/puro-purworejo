@@ -935,7 +935,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
       prisma.geofenceZone.findMany({ where: { isActive: true }, orderBy: { wave: 'asc' } }),
       prisma.promoBanner.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
       prisma.merchant.findMany({
-        where: { verificationStatus: 'APPROVED' },
+        where: { verificationStatus: 'APPROVED', isOpen: true },
         include: { user: { select: { fullName: true } }, zone: { select: { name: true } } },
         orderBy: [{ isOpen: 'desc' }, { ratingAvg: 'desc' }],
       }),
@@ -977,6 +977,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     const merchants = await prisma.merchant.findMany({
       where: {
         verificationStatus: 'APPROVED',
+        isOpen: true,
         ...(q.selfPickupOnly === 'true' ? { supportsSelfPickup: true } : {}),
         ...(q.search
           ? {
