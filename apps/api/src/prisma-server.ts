@@ -37,6 +37,7 @@ import {
   getMidtransWebhookSecrets,
   isMidtransProduction,
   mapMidtransStatusToPaymentStatus,
+  matchesMidtransOrderAmount,
   type MidtransWebhookPayload,
   signMidtransWebhookPayload,
   verifyMidtransSignatureAny,
@@ -1460,8 +1461,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
 
     const mapped = mapMidtransStatusToPaymentStatus(remote.transaction_status, remote.fraud_status);
     if (mapped === 'PAID') {
-      const incomingGrossRp = Math.round(Number(remote.gross_amount));
-      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+      if (!matchesMidtransOrderAmount(remote, order.grandTotalRp)) {
         return reply.status(400).send({
           success: false,
           error: { code: 'AMOUNT_MISMATCH', message: 'Nominal status Midtrans tidak cocok dengan total order.' },
@@ -1951,8 +1951,7 @@ export function buildPrismaServer(prisma: PrismaClient) {
     });
 
     if (order && mapped === 'PAID' && order.paymentStatus !== 'PAID') {
-      const incomingGrossRp = Math.round(Number(payload.gross_amount));
-      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+      if (!matchesMidtransOrderAmount(payload, order.grandTotalRp)) {
         return reply.status(400).send({
           success: false,
           error: { code: 'AMOUNT_MISMATCH', message: 'Nominal webhook Midtrans tidak cocok dengan total order.' },

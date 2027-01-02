@@ -1,5 +1,18 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
+export interface MidtransGrossAmountInfo {
+  original_amount?: string;
+  gross_amount?: string;
+  customer_imposed_payment_fee?: string;
+  customer_imposed_fee_percentage?: string;
+}
+
+export interface MidtransMetadata {
+  extra_info?: {
+    gross_amount_info?: MidtransGrossAmountInfo;
+  };
+}
+
 export interface MidtransWebhookPayload {
   order_id: string;
   status_code: string;
@@ -9,6 +22,7 @@ export interface MidtransWebhookPayload {
   transaction_id?: string;
   payment_type?: string;
   fraud_status?: string;
+  metadata?: MidtransMetadata;
 }
 
 export interface MidtransStatusApiResponse {
@@ -19,6 +33,37 @@ export interface MidtransStatusApiResponse {
   transaction_id?: string;
   payment_type?: string;
   fraud_status?: string;
+  metadata?: MidtransMetadata;
+}
+
+/**
+ * Verifikasi nominal pembayaran Midtrans:
+ * - Default: `gross_amount` harus sama persis dengan `expectedOrderRp`.
+ * - Jika akun Midtrans mengaktifkan Customer Imposed Fee (mis. di Sandbox), Midtrans menambahkan
+ *   biaya channel ke `gross_amount` sambil mencatat nominal asli order di
+ *   `metadata.extra_info.gross_amount_info.original_amount`. Terima hanya jika
+ *   `original_amount === expectedOrderRp` DAN `gross_amount >= expectedOrderRp` (anti-underpayment).
+ */
+export function matchesMidtransOrderAmount(
+  payload: { gross_amount?: string; metadata?: MidtransMetadata },
+  expectedOrderRp: number,
+): boolean {
+  const incomingGrossRp = Math.round(Number(payload.gross_amount));
+  if (!Number.isFinite(incomingGrossRp)) return false;
+  if (incomingGrossRp === expectedOrderRp) return true;
+
+  const originalRaw = payload.metadata?.extra_info?.gross_amount_info?.original_amount;
+  if (originalRaw !== undefined) {
+    const originalRp = Math.round(Number(originalRaw));
+    if (
+      Number.isFinite(originalRp) &&
+      originalRp === expectedOrderRp &&
+      incomingGrossRp >= expectedOrderRp
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isMidtransProduction(): boolean {

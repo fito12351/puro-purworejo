@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ManualAdminPayoutAdapter, WalletLedgerService } from './ledger.service';
-import { verifyMidtransSignature, verifyMidtransSignatureAny } from './midtrans.service';
+import {
+  matchesMidtransOrderAmount,
+  verifyMidtransSignature,
+  verifyMidtransSignatureAny,
+} from './midtrans.service';
 import { assertOrderTransition } from './order-state-machine.service';
 import { extractVerificationCodeFromWaText } from './reverse-wa.service';
 
@@ -140,6 +144,35 @@ describe('Midtrans SHA-512, Reverse WA Rp0 & Order State Machine', () => {
         [webhookSecret, serverKey],
       ),
     ).toBe(true);
+
+    // Midtrans Customer Imposed Fee: original_amount cocok & gross_amount >= original_amount
+    expect(
+      matchesMidtransOrderAmount(
+        {
+          gross_amount: '20919.00',
+          metadata: {
+            extra_info: {
+              gross_amount_info: {
+                original_amount: '20500',
+                gross_amount: '20919',
+                customer_imposed_payment_fee: '419',
+              },
+            },
+          },
+        },
+        20500,
+      ),
+    ).toBe(true);
+    // Tolak underpayment meski ada metadata palsu
+    expect(
+      matchesMidtransOrderAmount(
+        {
+          gross_amount: '15000.00',
+          metadata: { extra_info: { gross_amount_info: { original_amount: '20500' } } },
+        },
+        20500,
+      ),
+    ).toBe(false);
   });
 
   it('mengekstrak kode Reverse WA Verification Rp0 dan mengunci pembatalan pembeli', () => {

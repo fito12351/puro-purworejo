@@ -691,6 +691,19 @@ function assertOrderTransition(from, to, actor) {
 
 // src/services/midtrans.service.ts
 import { createHash, timingSafeEqual } from "node:crypto";
+function matchesMidtransOrderAmount(payload, expectedOrderRp) {
+  const incomingGrossRp = Math.round(Number(payload.gross_amount));
+  if (!Number.isFinite(incomingGrossRp)) return false;
+  if (incomingGrossRp === expectedOrderRp) return true;
+  const originalRaw = payload.metadata?.extra_info?.gross_amount_info?.original_amount;
+  if (originalRaw !== void 0) {
+    const originalRp = Math.round(Number(originalRaw));
+    if (Number.isFinite(originalRp) && originalRp === expectedOrderRp && incomingGrossRp >= expectedOrderRp) {
+      return true;
+    }
+  }
+  return false;
+}
 function isMidtransProduction() {
   return process.env.MIDTRANS_IS_PRODUCTION === "true";
 }
@@ -2514,8 +2527,7 @@ function buildPrismaServer(prisma) {
     }
     const mapped = mapMidtransStatusToPaymentStatus(remote.transaction_status, remote.fraud_status);
     if (mapped === "PAID") {
-      const incomingGrossRp = Math.round(Number(remote.gross_amount));
-      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+      if (!matchesMidtransOrderAmount(remote, order.grandTotalRp)) {
         return reply.status(400).send({
           success: false,
           error: { code: "AMOUNT_MISMATCH", message: "Nominal status Midtrans tidak cocok dengan total order." }
@@ -2936,8 +2948,7 @@ function buildPrismaServer(prisma) {
       }
     });
     if (order && mapped === "PAID" && order.paymentStatus !== "PAID") {
-      const incomingGrossRp = Math.round(Number(payload.gross_amount));
-      if (!Number.isFinite(incomingGrossRp) || incomingGrossRp !== order.grandTotalRp) {
+      if (!matchesMidtransOrderAmount(payload, order.grandTotalRp)) {
         return reply.status(400).send({
           success: false,
           error: { code: "AMOUNT_MISMATCH", message: "Nominal webhook Midtrans tidak cocok dengan total order." }
